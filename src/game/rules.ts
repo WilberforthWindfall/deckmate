@@ -327,8 +327,9 @@ export function winnerOf(board: Square[]): Side | null {
   let o = 0, m = 0, fl = false;
   // Stewards do not count: the officers need not take them to win.
   for (const p of board) { if (!p || p.t === 'STW') continue; if (p.s === 'O') { o++; if (p.t === 'FL') fl = true; } else m++; }
-  if (o && !fl) return 'M';
-  if (o && m === 0) return 'O';
+  // Without a Captain the officers have lost – also when he was their last piece (tester report 05.12.2026).
+  if (!fl) return 'M';
+  if (m === 0) return 'O';
   return null;
 }
 
