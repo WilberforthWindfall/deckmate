@@ -41,6 +41,8 @@ export default function Lobby() {
   const me = user.uid;
   const mine = games.filter((g) => g.members.includes(me));
   const open = games.filter((g) => !g.members.includes(me) && g.status === 'open');
+  // Running Deckmate games of others can be watched; campaigns not, their orders are secret.
+  const watchable = games.filter((g) => !g.members.includes(me) && g.status === 'running' && !isCampaign(g));
 
   async function create(e: FormEvent) {
     e.preventDefault();
@@ -115,6 +117,14 @@ export default function Lobby() {
               <div className="game-list">
                 {open.length ? open.map((g) => <Row key={g.id} g={g} action={<button type="button" className="primary" onClick={() => join(g)}>Mitspielen</button>} />)
                   : <div className="empty">{loaded ? 'Gerade wartet niemand auf eine Gegenseite.' : 'Lade Partien …'}</div>}
+              </div>
+            </section>
+            <section className="card">
+              <h2>Laufende Partien</h2>
+              <p className="rule" style={{ margin: '0 0 8px' }}>Andere spielen gerade – schau ihnen über die Schulter.</p>
+              <div className="game-list">
+                {watchable.length ? watchable.map((g) => <Row key={g.id} g={g} action={<button type="button" onClick={() => nav(path(g))}>Zuschauen</button>} />)
+                  : <div className="empty">{loaded ? 'Gerade läuft keine Partie anderer Spieler.' : 'Lade Partien …'}</div>}
               </div>
             </section>
             {finished.length > 0 && (

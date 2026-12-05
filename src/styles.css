@@ -90,6 +90,7 @@ label.opt input { width: auto; margin-top: 3px; accent-color: var(--brass); }
 .players { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .players div { display: flex; align-items: center; gap: 8px; font-size: 13px; min-width: 0; }
 .players b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.spectate-badge { font-size: 12.5px; padding: 6px 10px; border-radius: 8px; border: 1px dashed var(--brass); color: var(--brass); }
 @media (max-width: 860px) {
   .app { grid-template-columns: 1fr; height: auto; }
   .stage { height: 70svh; min-height: 380px; }
