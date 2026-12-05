@@ -164,6 +164,15 @@ test('Steward zählt nicht für den Sieg der Offiziere', () => {
   assert.equal(winnerOf(st.board), 'O');
 });
 
+test('Fällt der Captain als letzte Offiziersfigur, gewinnt die Mannschaft – auch mit Steward auf dem Brett', () => {
+  let st = scene([['c3', 'stone'], ['d4', 'FL'], ['a4', 'STW'], ['h1', 'stone']]);
+  st.turn = 'M';
+  st = applyMove(st, f('c3'), f('e5'));
+  assert.equal(st.phase, 'over');
+  assert.equal(st.winner, 'M');
+  assert.equal(winnerOf(scene([['a4', 'STW'], ['h1', 'stone']]).board), 'M');
+});
+
 test('Erweiterungen sind abschaltbar und in alten Partien aus', () => {
   const st = newGame(Math.random, noExt);
   assert.ok(!st.hands.O.includes('zora'));
