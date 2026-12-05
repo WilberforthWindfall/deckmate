@@ -39,6 +39,31 @@ export default function OnlineGame() {
   const mySide = (['M', 'O'] as Side[]).find((s) => game.players[s] === user.uid) ?? null;
   const free = (['M', 'O'] as Side[]).find((s) => !game.players[s]);
 
+  // A full game someone else is playing: watch it (tester wish 05.12.2026). Nothing is written, so the Firestore rules
+  // (every signed-in player may read games) already allow it.
+  if (!mySide && !free) {
+    return (
+      <GameView
+        state={game.state}
+        mySide={null}
+        spectator
+        names={game.names}
+        onAction={() => { throw new Error('Du schaust nur zu.'); }}
+        feedback={{ name: user.displayName ?? undefined, context: { Partie: game.name, 'Partie-ID': id, Kampagne: game.campaign?.id ?? null } }}
+        header={
+          <div className="stack" style={{ gap: 10 }}>
+            <div className="row" style={{ justifyContent: 'space-between' }}>{game.campaign ? <Link to={`/kampagne/${game.campaign.id}`}>← Zur Kampagne</Link> : <Link to="/">← Zur Lobby</Link>}<span className="rule">{game.name}</span></div>
+            <div className="spectate-badge">Du schaust zu – das Brett aktualisiert sich von selbst.</div>
+            <div className="players">
+              {(['M', 'O'] as Side[]).map((s) => <div key={s}><i className={`dot ${s}`} /><b>{game.names[s] ?? 'frei'}</b><span className="rule">{SIDE_NAME[s]}</span></div>)}
+            </div>
+          </div>
+        }
+        overActions={<Link to="/"><button type="button" className="primary">Zur Lobby</button></Link>}
+      />
+    );
+  }
+
   if (!mySide) {
     return (
       <div className="page"><div className="page-inner"><div className="card stack login">
@@ -49,10 +74,7 @@ export default function OnlineGame() {
             <button type="button" className="primary" disabled={joining} onClick={async () => { setJoining(true); try { await joinGame(user, id); } catch (e) { setError((e as Error).message); } setJoining(false); }}>Mitspielen</button>
             <Link to="/"><button type="button" className="ghost">Zur Lobby</button></Link>
           </div>
-        </> : <>
-          <p className="rule" style={{ margin: 0 }}>Diese Partie ist bereits voll.</p>
-          <Link to="/"><button type="button">Zur Lobby</button></Link>
-        </>}
+        </> : null}
       </div></div></div>
     );
   }

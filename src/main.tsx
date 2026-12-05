@@ -12,6 +12,7 @@ import OnlineCampaign from './pages/OnlineCampaign.tsx';
 import { LibraryList, Replay } from './pages/Library.tsx';
 import { lazy, Suspense } from 'react';
 const DevTwoPlayer = import.meta.env.DEV ? lazy(() => import('./pages/DevTwoPlayer.tsx')) : null;
+const DevSpectator = import.meta.env.DEV ? lazy(() => import('./pages/DevSpectator.tsx')) : null;
 const DevPieces = import.meta.env.DEV ? lazy(() => import('./pages/DevPieces.tsx')) : null;
 import UpdateBanner from './components/UpdateBanner.tsx';
 import './styles.css';
@@ -38,6 +39,7 @@ createRoot(document.getElementById('root')!).render(
           <Route path="/bibliothek/lokal/:id" element={<Replay />} />
           <Route path="/bibliothek/online/:id" element={<Protected><Replay /></Protected>} />
           {DevPieces && <Route path="/dev/figuren" element={<Suspense fallback={null}><DevPieces /></Suspense>} />}
+          {DevSpectator && <Route path="/dev/zuschauen" element={<Suspense fallback={null}><DevSpectator /></Suspense>} />}
           {DevTwoPlayer && <Route path="/dev/kampagne-zwei" element={<Suspense fallback={null}><DevTwoPlayer /></Suspense>} />}
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

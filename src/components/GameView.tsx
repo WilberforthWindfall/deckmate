@@ -24,6 +24,8 @@ interface Props {
   onOptions?: (o: Options) => void;
   /** Where the in-game feedback comes from and extra facts for the report (game id, players …). */
   feedback?: { where?: string; context?: Record<string, string | number | boolean | null>; name?: string };
+  /** Watching someone else's online game: everything visible, nothing can be moved or played (tester wish 05.12.2026). */
+  spectator?: boolean;
 }
 
 type CoinAsk = { kind: 'bribe'; at: number } | { kind: 'steward'; from: number; to: number };
@@ -41,7 +43,7 @@ export function CoinChip({ c, n }: { c: Coin; n?: number }) {
 
 const DICE = '⚀⚁⚂⚃⚄⚅';
 
-export default function GameView({ state: st, mySide, names, onAction, freeMode, waiting, header, footer, overActions, onOptions, feedback }: Props) {
+export default function GameView({ state: st, mySide, names, onAction, freeMode, waiting, header, footer, overActions, onOptions, feedback, spectator }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const table = useRef<Table3D | null>(null);
   const [sel, setSel] = useState<number | null>(null);
@@ -55,7 +57,7 @@ export default function GameView({ state: st, mySide, names, onAction, freeMode,
   const [coinAsk, setCoinAsk] = useState<CoinAsk | null>(null);
   const logRef = useRef<HTMLDivElement>(null);
 
-  const controls = (s: Side) => freeMode || mySide === null || mySide === s;
+  const controls = (s: Side) => !spectator && (freeMode || mySide === null || mySide === s);
 
   // A card played by the other side is shown large over the board until it is clicked away (beta feedback #26).
   const lc = st.lastCard;
@@ -165,7 +167,7 @@ export default function GameView({ state: st, mySide, names, onAction, freeMode,
   const caps = plainMoves.filter((m) => m.cap.length).length;
   const mustCap = p && !freeMode && plainMoves.length && plainMoves.every((m) => m.cap.length) && caps > 0;
   const nameOf = (s: Side) => names?.[s] ?? SIDE_NAME[s];
-  const myTurn = mySide === null || st.turn === mySide;
+  const myTurn = !spectator && (mySide === null || st.turn === mySide);
 
   const chips: string[] = [];
   if (st.fx.noPflicht) chips.push('Keine Schlagpflicht');
@@ -183,6 +185,7 @@ export default function GameView({ state: st, mySide, names, onAction, freeMode,
   const turnTitle = freeMode ? 'Testszene'
     : st.phase === 'setup' ? 'Vor dem Ablegen'
     : st.phase === 'over' ? `${SIDE_NAME[st.winner!]} gewinnen`
+    : spectator ? `${nameOf(st.turn)} (${SIDE_NAME[st.turn]}) am Zug`
     : mySide === null ? `${SIDE_NAME[st.turn]} am Zug`
     : myTurn ? 'Du bist am Zug' : `${nameOf(st.turn)} ist am Zug`;
   const turnSub = freeMode ? 'Freies Ziehen ohne Zugreihenfolge'
@@ -203,7 +206,7 @@ export default function GameView({ state: st, mySide, names, onAction, freeMode,
         <div className="hud" title="Ziehen dreht · Mausrad zoomt"><h1>Deckmate</h1></div>
         <div className="feedback-fab">
           <FeedbackButton
-            where={feedback?.where ?? (st.battle ? 'schlacht' : mySide === null ? 'lokal' : 'partie')}
+            where={feedback?.where ?? (st.battle ? 'schlacht' : spectator ? 'zuschauen' : mySide === null ? 'lokal' : 'partie')}
             variant="game" className="primary" defaultName={feedback?.name}
             title="Feedback zu dieser Stelle"
             intro="Stimmt eine Regel nicht, hakt etwas oder hast du eine Idee? Beschreib kurz, was passiert ist."
@@ -211,7 +214,7 @@ export default function GameView({ state: st, mySide, names, onAction, freeMode,
             context={{
               Zug: st.moveNo,
               'Am Zug': st.phase === 'play' ? SIDE_NAME[st.turn] : st.phase === 'over' ? 'beendet' : 'vor dem Start',
-              'Meine Seite': mySide ? SIDE_NAME[mySide] : 'beide (ein Gerät)',
+              'Meine Seite': spectator ? 'Zuschauer' : mySide ? SIDE_NAME[mySide] : 'beide (ein Gerät)',
               Mannschaft: names?.M ?? null, Offiziere: names?.O ?? null,
               Schlacht: st.battle?.province ?? null,
               Testszene: freeMode ? true : null,
@@ -301,10 +304,10 @@ export default function GameView({ state: st, mySide, names, onAction, freeMode,
             </div>
           </div>
         )}
-        {!waiting && !freeMode && st.phase === 'setup' && st.deploy && (
+        {!waiting && !freeMode && !spectator && st.phase === 'setup' && st.deploy && (
           <div className="toast" role="status" style={{ top: 'auto', bottom: 64 }}>Aufstellung: Tippe die Figuren an, die deinem Heer fehlen. Ihre Felder bleiben in der Schlacht leer.</div>
         )}
-        {!waiting && !freeMode && st.phase === 'setup' && !st.deploy && (
+        {!waiting && !freeMode && !spectator && st.phase === 'setup' && !st.deploy && (
           <div className="overlay"><div className="dialog">
             <h2>{st.battle ? `Schlacht um ${st.battle.province}` : 'Klar zum Auslaufen'}</h2>
             <p>{st.battle ? 'Die Karten liegen vor jeder Seite auf dem Tisch.' : 'Jede Seite hat zwei Karten erhalten. Sie liegen vor ihr auf dem Tisch.'} Pro Zug darf eine Karte gespielt werden, vor oder nach dem Ziehen.</p>
@@ -323,7 +326,7 @@ export default function GameView({ state: st, mySide, names, onAction, freeMode,
         )}
         {!freeMode && st.phase === 'over' && !hideOver && (
           <div className="overlay"><div className="dialog">
-            <h2>{result ? result.headline : mySide === null ? `${SIDE_NAME[st.winner!]} gewinnen` : st.winner === mySide ? 'Sieg!' : 'Niederlage'}</h2>
+            <h2>{result ? result.headline : mySide === null || spectator ? `${SIDE_NAME[st.winner!]} gewinnen` : st.winner === mySide ? 'Sieg!' : 'Niederlage'}</h2>
             <p>{st.winReason} Die Partie dauerte {st.moveNo - 1} Züge.</p>
             {result && <>
               <p>{result.detail}</p>
@@ -409,10 +412,10 @@ export default function GameView({ state: st, mySide, names, onAction, freeMode,
             <div className={`side ${selCard.side}`}>Karte der {SIDE_NAME[selCard.side]}</div>
             <div className="story">{CARDS[card][selCard.side]}</div>
             <div>{CARDS[card].e}</div>
-            <div className="row" style={{ marginTop: 12 }}>
+            {!spectator && <div className="row" style={{ marginTop: 12 }}>
               <button type="button" className={cardWhy ? 'muted' : 'primary'} disabled={sending} onClick={() => { if (!cardWhy) { send({ type: 'card', side: selCard.side, index: selCard.index }); setSelCard(null); } }}>Karte ausspielen</button>
-            </div>
-            {cardWhy && <div className="warn" style={{ marginTop: 8 }}>{cardWhy}</div>}
+            </div>}
+            {!spectator && cardWhy && <div className="warn" style={{ marginTop: 8 }}>{cardWhy}</div>}
           </div>
         )}
 
@@ -425,15 +428,15 @@ export default function GameView({ state: st, mySide, names, onAction, freeMode,
             <div className="rule">{pieceRule(p)}</div>
             {p.t === 'STW' ? <>
               {p.coins?.length ? <div className="purse" style={{ marginTop: 8 }}>{coinGroups(p.coins).map(([c, n]) => <CoinChip key={c} c={c} n={n} />)}</div> : null}
-              <div className="count">{plainMoves.length ? `${plainMoves.length} Felder erreichbar – Ziel antippen, dann Münze wählen` : 'Gerade nicht bewegbar (keine eigene Figur daneben oder in Schlagreichweite, schon bewegt oder keine Münzen).'}</div>
-            </> : <div className="count">{plainMoves.length} legale Züge, davon {caps} Schläge</div>}
+              {!spectator && <div className="count">{plainMoves.length ? `${plainMoves.length} Felder erreichbar – Ziel antippen, dann Münze wählen` : 'Gerade nicht bewegbar (keine eigene Figur daneben oder in Schlagreichweite, schon bewegt oder keine Münzen).'}</div>}
+            </> : spectator ? null : <div className="count">{plainMoves.length} legale Züge, davon {caps} Schläge</div>}
             {castles.length > 0 && <div className="rule" style={{ marginTop: 8 }}>Rochade möglich: Klicke den markierten Mörser an.</div>}
-            {!freeMode && st.phase === 'play' && p.t !== 'STW' && p.s !== st.turn && <div className="warn" style={{ marginTop: 8 }}>Die {SIDE_NAME[p.s]} sind nicht am Zug.</div>}
+            {!freeMode && !spectator && st.phase === 'play' && p.t !== 'STW' && p.s !== st.turn && <div className="warn" style={{ marginTop: 8 }}>Die {SIDE_NAME[p.s]} sind nicht am Zug.</div>}
             {!freeMode && mySide && p.t !== 'STW' && p.s !== mySide && p.s === st.turn && <div className="warn" style={{ marginTop: 8 }}>Das ist eine Figur der Gegenseite.</div>}
-            {!freeMode && st.fx.onlyUgur && p.s === 'M' && !p.ugur && p.t !== 'STW' && <div className="warn" style={{ marginTop: 8 }}>Die Rota Zora verwirrt die Mannschaft: Nur Ugur darf ziehen.</div>}
-            {mustCap ? <div className="warn" style={{ marginTop: 8 }}>Schlagpflicht aktiv.</div> : null}
+            {!freeMode && !spectator && st.fx.onlyUgur && p.s === 'M' && !p.ugur && p.t !== 'STW' && <div className="warn" style={{ marginTop: 8 }}>Die Rota Zora verwirrt die Mannschaft: Nur Ugur darf ziehen.</div>}
+            {mustCap && !spectator ? <div className="warn" style={{ marginTop: 8 }}>Schlagpflicht aktiv.</div> : null}
           </> : <>
-            <div className="rule">Figur antippen, um ihre Züge zu sehen.</div>
+            <div className="rule">{spectator ? 'Du schaust zu. Figur antippen, um zu sehen, was sie kann.' : 'Figur antippen, um ihre Züge zu sehen.'}</div>
           </>}
         </div>
 
