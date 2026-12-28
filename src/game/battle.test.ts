@@ -38,7 +38,11 @@ test('Furt: Fähnriche ohne Doppelschritt, in der Ebene mit', () => {
 });
 
 test('Gelände: Gebirge gibt dem Verteidiger eine Karte, auch auf dem Hügel beginnen die Offiziere', () => {
-  assert.equal(newBattle(info('gebirge'), Math.random).hands.M.length, 3);
+  // Without the Rota Zora rule a campaign battle deals 4 crew and 3 officer cards; mountains give the defender one more crew card.
+  assert.equal(newBattle(info('ebene'), Math.random).hands.M.length, 4);
+  const mountain = newBattle(info('gebirge'), Math.random);
+  assert.equal(mountain.hands.M.length, 5);
+  assert.ok(['maat', 'kopf', 'boee', 'blatt'].includes(mountain.hands.M[4]));
   const hill = newBattle({ ...info('huegel'), attacker: { ...rav, size: 16, spec: { CAP: 1, KAP: 2, KAN: 2, MAR: 2 } }, defender: { ...ker, size: 16 } }, Math.random);
   assert.equal(act(hill, { type: 'start', first: 'M' }, Math.random).turn, 'O');
 });

@@ -17,9 +17,15 @@ export interface Piece {
   ugur?: true;
   /** Coins lying on a Steward. */
   coins?: Coin[];
+  /** Crew stone made Bootsmannsmaat by the card (second stone on top): may also step diagonally backwards. */
+  maat?: true;
 }
 export type Square = Piece | null;
-export type CardKey = 'grog' | 'kopf' | 'boee' | 'arzt' | 'wache' | 'blatt' | 'zora';
+/**
+ * Card keys stay stable so that stored games keep their hands: "kopf" is "Ruhe vor dem Sturm", "blatt" is "The Silvertongue"
+ * (formerly "Maltaner Standart"). "grog" is no longer dealt (tester decision 28.12.2026) but still works in older games.
+ */
+export type CardKey = 'grog' | 'kopf' | 'boee' | 'arzt' | 'wache' | 'blatt' | 'zora' | 'maat' | 'artikel';
 export type Rng = () => number;
 export type Terrain = 'ebene' | 'fluss' | 'gebirge' | 'huegel';
 export interface Army { house: string; size: number; spec: { CAP: number; KAP: number; KAN: number; MAR: number } }
@@ -27,7 +33,9 @@ export interface BattleInfo { province: string; terrain: Terrain; attacker: Army
   /** Landscape of the campaign hex (A, W, S, G, F, K, H) – only changes how the board looks. */
   land?: string }
 
-export interface Move { from: number; to: number; path: number[]; cap: number[]; retreat?: boolean;
+export interface Move { from: number; to: number; path: number[]; cap: number[];
+  /** Extra step granted by "Böe von Steuerbord": does not use up the turn. */
+  retreat?: boolean;
   /** Castling (officers only): square of the Mörser that jumps to the other side of the Captain. */
   castle?: { rookFrom: number; rookTo: number } }
 export interface LastMove extends Move { t: PieceType; s: Side }
@@ -54,7 +62,11 @@ export interface GameState {
     /** The crew is confused by Rota Zora: only Ugur may move in this turn. */
     onlyUgur?: boolean;
     /** Steward actions already used this turn. */
-    bribed?: boolean; stewardMoved?: boolean };
+    bribed?: boolean; stewardMoved?: boolean;
+    /** The extra step of "Böe von Steuerbord" has been made; the regular move is still to come. */
+    gust?: boolean;
+    /** A card waits for its target: Bootsmannsmaat (choose a stone), Marineartikel (choose a stone and a square). */
+    maatPick?: boolean; articlePick?: boolean };
   pending: null | { kind: 'promoM' | 'promoO' | 'ugur'; at: number; options?: number[] };
   /** 2 = Captain (king piece) on d8, First Lieutenant on e8 (19.11.2026). Missing = older games with the king piece on e8. */
   layout?: number;
@@ -97,11 +109,13 @@ export const PIECES: Record<PieceType, { n: string; s: Side; r: string }> = {
 /** Display name of a piece on the board (Ugur and Steward included). */
 export function pieceName(p: Piece): string {
   if (p.ugur) return `Ugur (${PIECES[p.t].n})`;
+  if (p.maat) return 'Bootsmannsmaat';
   return PIECES[p.t].n;
 }
 
 /** Rules text of a piece on the board. */
 export function pieceRule(p: Piece): string {
+  if (p.maat) return `${PIECES.stone.r} Als Bootsmannsmaat darf er zusätzlich 1 Feld diagonal rückwärts ziehen (aber nicht rückwärts schlagen). Ein gewöhnlicher Stein neben ihm darf zweimal diagonal vorwärts ziehen, ohne zu schlagen.`;
   if (!p.ugur) return PIECES[p.t].r;
   const base = p.t === 'INF'
     ? 'Zieht wie ein Fähnrich, aber in Gegenrichtung (zum Achterdeck). Erreicht er das Achterdeck, springt Ugur auf einen Offizier über und der Fähnrich kehrt zu den Offizieren zurück.'
@@ -123,31 +137,60 @@ export const COINS: Record<Coin, { n: string; metal: 'gold' | 'silber' | 'kupfer
 };
 export const COIN_ORDER = Object.keys(COINS) as Coin[];
 
-export const CARDS: Record<CardKey, { t: string; sym: string; e: string; M: string; O: string }> = {
-  grog: { t: 'Grog-Fass', sym: '⚓', e: 'Die Gegenseite setzt ihren nächsten Zug aus.',
-    O: 'Ein Fass Grog von der Dumpling ist unter Deck „verloren gegangen“. Die Mannschaft singt Shanties und ist bis zur nächsten Glocke zu nichts zu gebrauchen.',
-    M: 'Captain Yorrick Wright lädt zum Dinner in die Offiziersmesse. Nach dem dritten Glas Port ist auf dem Achterdeck niemand mehr dienstfähig.' },
+export interface CardDef {
+  t: string;
+  /** Symbol drawn on the card (a character); `img` replaces it with a picture from /public/cards. */
+  sym: string; img?: string;
+  /** Effect as printed on the card. */
+  e: string;
+  /** Side that starts with this card (tester decision 28.12.2026); null = no longer dealt. */
+  owner: Side | null;
+  /** Short story from the world of the Crimson Guard. */
+  story: string;
+  /** Only "vor dem Ziehen". */
+  beforeMove?: boolean;
+}
+
+export const CARDS: Record<CardKey, CardDef> = {
+  // ---- Mannschaft ----
+  maat: { t: 'Bootsmannsmaat', sym: '⚑', img: '/cards/maat.png', owner: 'M', beforeMove: true,
+    e: 'Ein Stein wird Bootsmannsmaat: Er darf auch diagonal rückwärts ziehen. Ein Stein neben ihm darf zweimal diagonal vorwärts ziehen, ohne zu schlagen.',
+    story: 'Voller Grimm über das eitle Gehabe der Offiziere erscheint der Bootsmannsmaat. Er behält den Überblick, bewegt sich auf ungebührliche Weise und treibt seine Kameraden an.' },
   // Key stays "kopf" (formerly "Kühler Kopf") so that saved and running games keep their hands.
-  kopf: { t: 'Ruhe vor dem Sturm', sym: '☁', e: 'Die Gegenseite darf in ihrem nächsten Zug nicht schlagen.',
-    O: 'Vor der Küste von Maltan fällt das Barometer ins Bodenlose. Captain Wright lässt alle Mann Segel reffen. Für Händel an Deck bleibt keine Hand frei.',
-    M: 'Totenstille vor dem Unwetter. Die Offiziere der Heart of the Tempest stehen am Glas und starren auf den Horizont. Um die Mannschaft kümmert sich gerade keiner.' },
-  boee: { t: 'Böe von Steuerbord', sym: '≈', e: 'Eine deiner Figuren darf in diesem Zug 1 Feld in jede Richtung auf ein freies Feld ziehen. Die Schlagpflicht entfällt.',
-    O: 'Eine Böe vor der Küste von Maltan wirft das Schiff auf die Seite. Die Offiziere suchen sich neue Positionen.',
-    M: 'Die See schlägt über die Reling. Die Leute weichen aus, wohin es eben geht.' },
-  arzt: { t: 'Schiffsarzt', sym: '✚', e: 'Deine zuletzt geschlagene Figur kehrt auf ein freies Feld deiner Grundreihe zurück.',
-    O: 'Der Schiffsarzt flickt den Gefallenen zusammen. Mit frischem Verband meldet er sich zurück zum Dienst.',
-    M: 'Der Smutje hat mehr Wunden genäht als Hühner gerupft. Der Matrose steht wieder auf den Beinen.' },
-  wache: { t: 'Ehrenwache', sym: '⛨', e: 'Wähle eine deiner Figuren. Sie kann bis zum Ende des nächsten gegnerischen Zugs nicht geschlagen werden.',
-    O: 'Die Marines ziehen einen Kordon. Wer an diesen Offizier will, muss erst an den Bajonetten vorbei.',
-    M: 'Die Kameraden schließen die Reihen. Aus der Back wird keiner zurückgelassen.' },
-  // Officers only, once per game; not part of the shuffled deck (rule extension 19.11.2026).
-  zora: { t: 'Die Rota Zora', sym: '❦', e: 'Die Mannschaft ist verwirrt: Die Offiziere sind ein weiteres Mal an der Reihe. Nur Ugur, wenn er schon erwacht ist, lässt sich nicht verwirren und darf ziehen. Einmal pro Partie.',
-    O: 'Die Rota Zora betritt das Deck, und mit ihr ein Duft von Rosenwasser und Pulverdampf. Die Mannschaft vergisst Tau und Pflicht und starrt ihr nach, während die Offiziere in aller Ruhe ihre Stellungen beziehen.',
-    M: 'Die Rota Zora betritt das Deck. Keiner an Bord weiß mehr, wohin er eigentlich wollte.' },
-  blatt: { t: 'Maltaner Standart', sym: '✉', e: 'Die Gegenseite legt eine zufällige Karte ab.',
-    O: 'Molly Hoppler berichtet im Maltaner Standart über Meuterei-Gerüchte. Der Plan der Mannschaft ist geplatzt, bevor er begonnen hat.',
-    M: 'Der Maltaner Standart druckt Klatsch aus der Offiziersmesse. Die Herren sind mit Dementis beschäftigt und vergessen ihre Pläne.' },
+  kopf: { t: 'Ruhe vor dem Sturm', sym: '☁', owner: 'M', e: 'Die Gegenseite darf in ihrem nächsten Zug nicht schlagen.',
+    story: 'Totenstille vor dem Unwetter. Die Offiziere der Heart of the Tempest stehen am Glas und starren auf den Horizont. Um die Mannschaft kümmert sich gerade keiner.' },
+  boee: { t: 'Böe von Steuerbord', sym: '≈', owner: 'M', beforeMove: true,
+    e: 'Zusätzlicher Zug: Eine deiner Figuren darf 1 Feld in jede Richtung auf ein freies Feld ziehen. Danach ziehst du wie gewohnt. Keine Schlagpflicht in diesem Zug.',
+    story: 'Die See schlägt über die Reling. Die Leute weichen aus, wohin es eben geht.' },
+  // Key stays "blatt" (formerly "Maltaner Standart").
+  blatt: { t: 'The Silvertongue', sym: '✉', img: '/cards/blatt.png', owner: 'M', e: 'Die Gegenseite legt eine zufällige Karte ab. Die Rota Zora ist davor geschützt.',
+    story: 'The Silvertongue druckt Klatsch aus der Offiziersmesse. Die Herren sind mit Dementis beschäftigt und vergessen ihre Pläne.' },
+  // ---- Offiziere ----
+  arzt: { t: 'Schiffsarzt', sym: '✚', owner: 'O', e: 'Deine zuletzt geschlagene Figur kehrt auf ein freies Feld deiner Grundreihe zurück.',
+    story: 'Der Schiffsarzt flickt den Gefallenen zusammen. Mit frischem Verband meldet er sich zurück zum Dienst.' },
+  wache: { t: 'Ehrenwache', sym: '⛨', owner: 'O', e: 'Wähle eine deiner Figuren. Sie kann bis zum Ende des nächsten gegnerischen Zugs nicht geschlagen werden.',
+    story: 'Die Marines ziehen einen Kordon. Wer an diesen Offizier will, muss erst an den Bajonetten vorbei.' },
+  artikel: { t: 'Verlesung der Marineartikel', sym: '⚓', owner: 'O',
+    e: 'Versetze einen gewöhnlichen Mannschaftsstein 1 Feld diagonal nach hinten (Richtung Bilge) auf ein freies Feld.',
+    story: 'Die Offiziere lassen laut und deutlich verlesen, welche Strafen die Marineartikel für Meuterei vorsehen. Zögerliche Geister unter den Matrosen weichen zurück.' },
+  zora: { t: 'Die Rota Zora', sym: '❦', owner: 'O', e: 'Die Mannschaft ist verwirrt: Die Offiziere sind ein weiteres Mal an der Reihe. Nur Ugur, wenn er schon erwacht ist, lässt sich nicht verwirren und darf ziehen.',
+    story: 'Die Rota Zora betritt das Deck, und mit ihr ein Duft von Rosenwasser und Pulverdampf. Die Mannschaft vergisst Tau und Pflicht und starrt ihr nach, während die Offiziere in aller Ruhe ihre Stellungen beziehen.' },
+  // ---- no longer dealt, kept for older games ----
+  grog: { t: 'Grog-Fass', sym: '⚓', owner: null, e: 'Die Gegenseite setzt ihren nächsten Zug aus.',
+    story: 'Ein Fass Grog ist unter Deck „verloren gegangen“. Bis zur nächsten Glocke ist an Bord niemand zu gebrauchen.' },
 };
+
+/** Each side starts with exactly its own four cards, each playable once (tester decision 28.12.2026). */
+export const SIDE_CARDS: Record<Side, CardKey[]> = {
+  M: (Object.keys(CARDS) as CardKey[]).filter((k) => CARDS[k].owner === 'M'),
+  O: (Object.keys(CARDS) as CardKey[]).filter((k) => CARDS[k].owner === 'O'),
+};
+
+/** An additional card for campaign battles (veterans, supporting armies, mountains): a random card of that side, never the Rota Zora. */
+export function extraCard(side: Side, rng: Rng): CardKey {
+  const pool = SIDE_CARDS[side].filter((k) => k !== 'zora');
+  return pool[Math.floor(rng() * pool.length)];
+}
 
 export const idx = (r: number, c: number) => r * 8 + c;
 export const rc = (i: number): [number, number] => [Math.floor(i / 8), i % 8];
@@ -211,9 +254,23 @@ export function rawMoves(board: Square[], from: number, options: Options = DEFAU
     const best = new Map<number, Move>();
     for (const m of series) { const b = best.get(m.to); if (!b || m.cap.length > b.cap.length) best.set(m.to, m); }
     out.push(...best.values());
+    const free = (rr: number, cc: number) => inB(rr, cc) && !board[idx(rr, cc)];
     for (const dc of [-1, 1]) {
       const rr = r - 1, cc = c + dc;
-      if (inB(rr, cc) && !board[idx(rr, cc)]) out.push({ from, to: idx(rr, cc), cap: [], path: [idx(rr, cc)] });
+      if (free(rr, cc)) out.push({ from, to: idx(rr, cc), cap: [], path: [idx(rr, cc)] });
+      // Bootsmannsmaat: also one square diagonally backwards, only to move, never to capture.
+      if (p.maat && free(r + 1, cc)) out.push({ from, to: idx(r + 1, cc), cap: [], path: [idx(r + 1, cc)] });
+    }
+    // A plain stone next to the Bootsmannsmaat may move twice, both times diagonally forwards, without capturing.
+    // The first step must not reach the Achterdeck (there the move ends with the promotion).
+    if (!p.maat && boosted(board, from)) {
+      for (const d1 of [-1, 1]) {
+        if (r - 1 < 1 || !free(r - 1, c + d1)) continue;
+        for (const d2 of [-1, 1]) {
+          const to = idx(r - 2, c + d1 + d2);
+          if (free(r - 2, c + d1 + d2) && !out.some((m) => m.to === to)) out.push({ from, to, cap: [], path: [idx(r - 1, c + d1), to] });
+        }
+      }
     }
     return out;
   }
@@ -252,6 +309,17 @@ export function rawMoves(board: Square[], from: number, options: Options = DEFAU
   return out;
 }
 
+/** Is the plain crew stone on `at` standing on one of the eight squares around the Bootsmannsmaat? */
+export function boosted(board: Square[], at: number): boolean {
+  const p = board[at];
+  if (!p || p.t !== 'stone' || p.maat) return false;
+  const [r, c] = rc(at);
+  return D8.some(([dr, dc]) => { const q = inB(r + dr, c + dc) ? board[idx(r + dr, c + dc)] : null; return !!q && q.maat === true && q.s === p.s; });
+}
+
+/** A card waits for its target (Ehrenwache, Bootsmannsmaat, Marineartikel). */
+export const picking = (st: GameState) => !!(st.fx.shieldPick || st.fx.maatPick || st.fx.articlePick);
+
 /** Promoted crew pieces count as officers (rule clarification 30.10.2026). */
 export const PROMOTED: PieceType[] = ['PT', 'PL'];
 
@@ -268,17 +336,23 @@ export function mustCapture(board: Square[], side: Side, options: Options): bool
 export function legalMoves(st: GameState, from: number, free = false): Move[] {
   const p = st.board[from];
   if (!p) return [];
-  if (!free && (st.phase !== 'play' || p.s !== st.turn || st.pending || st.fx.shieldPick || st.fx.moved)) return [];
+  if (!free && (st.phase !== 'play' || p.s !== st.turn || st.pending || picking(st) || st.fx.moved)) return [];
   if (p.t === 'STW') return [];
   if (!free && st.fx.onlyUgur && !p.ugur) return [];
   let mv = rawMoves(st.board, from, st.options);
   const own = p.s === st.turn;
   const retreat = own && st.fx.retreat;
   if (retreat) {
+    // "Böe von Steuerbord" is an extra step (tester decision 28.12.2026): one square in any direction to a free square,
+    // after which the side moves as usual. A quiet move to a neighbouring square counts as that extra step.
+    // The step may not lead onto a promotion row – a promotion ends the turn.
     const [r, c] = rc(from);
+    const promoRow = p.t === 'stone' || (p.t === 'INF' && p.ugur) ? 0 : p.t === 'INF' ? 7 : -1;
     for (const [dr, dc] of D8) {
       const rr = r + dr, cc = c + dc, i = idx(rr, cc);
-      if (inB(rr, cc) && !st.board[i] && !mv.some((m) => m.to === i)) mv.push({ from, to: i, cap: [], path: [i], retreat: true });
+      if (!inB(rr, cc) || st.board[i] || rr === promoRow) continue;
+      mv = mv.filter((m) => m.to !== i || m.cap.length);
+      mv.push({ from, to: i, cap: [], path: [i], retreat: true });
     }
   }
   if (p.t === 'FL' && !retreat) mv.push(...castleMoves(st, from));
@@ -366,15 +440,14 @@ export const coinsText = (list: Coin[]) => {
 };
 
 export function newGame(rng: Rng, options: Options = DEFAULT_OPTIONS): GameState {
-  const deck = shuffle((Object.keys(CARDS) as CardKey[]).filter((k) => k !== 'zora').flatMap((k) => [k, k]), rng);
   const st: GameState = {
     v: 0, board: startBoard(), phase: 'setup', turn: 'M', winner: null, winReason: null, moveNo: 1,
-    hands: { M: deck.slice(0, 2), O: deck.slice(2, 4) }, captured: { M: [], O: [] },
+    // Each side starts with exactly its own cards (tester decision 28.12.2026), the Rota Zora only with that rule.
+    hands: { M: [...SIDE_CARDS.M], O: SIDE_CARDS.O.filter((k) => k !== 'zora' || options.zora) }, captured: { M: [], O: [] },
     fx: { skip: { M: 0, O: 0 }, noPflicht: false, retreat: false, played: false, shieldPick: false, moved: false },
     pending: null, options: { ...options }, lastMove: null, lastDice: null, log: ['Neue Partie. Karten verteilt.'],
     record: ['Neue Partie. Karten verteilt.'], layout: LAYOUT,
   };
-  if (options.zora) st.hands.O.push('zora');
   if (options.ugur) {
     // The bilge is the crew's home row (row 1, eight stones; clarified by the testers 22.11.2026).
     // Nobody knows which of these stones is possessed – neither side is ever shown this flag.
@@ -413,7 +486,7 @@ function finishTurn(st: GameState) {
   const ending = st.turn;
   for (const p of st.board) if (p && p.s !== ending) delete p.shielded;
   st.fx.noPflicht = false; st.fx.retreat = false; st.fx.played = false; st.fx.moved = false;
-  st.fx.bribed = false; st.fx.stewardMoved = false; st.fx.onlyUgur = false;
+  st.fx.bribed = false; st.fx.stewardMoved = false; st.fx.onlyUgur = false; st.fx.gust = false;
   if (st.fx.calm === ending) st.fx.calm = null;
   st.moveNo++;
   const other = opp(ending);
@@ -504,7 +577,7 @@ export function chooseUgur(prev: GameState, at: number): GameState {
 }
 
 /** Cards that change how a piece moves only make sense before the move. */
-export const BEFORE_MOVE_ONLY: CardKey[] = ['boee'];
+export const BEFORE_MOVE_ONLY: CardKey[] = (Object.keys(CARDS) as CardKey[]).filter((k) => CARDS[k].beforeMove);
 
 /** True if `side` still holds a card it could play right now. */
 export function hasPlayableCard(st: GameState, side: Side): boolean {
@@ -525,6 +598,7 @@ export function endTurn(prev: GameState, side: Side): GameState {
   if (prev.phase !== 'play' || prev.turn !== side) throw new Error('Du bist gerade nicht am Zug.');
   if (!prev.fx.moved) throw new Error('Erst ziehen, dann den Zug beenden.');
   if (prev.fx.shieldPick) throw new Error('Erst eine Figur für die Ehrenwache wählen.');
+  if (prev.fx.maatPick || prev.fx.articlePick) throw new Error('Erst die ausgespielte Karte abschließen.');
   const st = clone(prev);
   finishTurn(st); st.v++;
   return st;
@@ -565,6 +639,14 @@ export function applyMove(prev: GameState, from: number, to: number, path?: numb
   if (lost.FL || lost.a || lost.h) st.castleLost = lost;
   st.lastMove = { ...m, t: p.t, s: p.s };
   st.lastDice = null;
+  if (m.retreat) {
+    // Extra step of "Böe von Steuerbord": the turn goes on with a regular move (without capture obligation).
+    st.fx.retreat = false; st.fx.gust = true; st.fx.noPflicht = true;
+    pushLog(st, `${st.moveNo}. Böe: ${pieceName(p)} ${sqName(from)} → ${sqName(to)}`);
+    if (!st.board.some((q, i) => q && q.s === st.turn && legalMoves(st, i).length)) afterMove(st);
+    st.v++;
+    return st;
+  }
   pushLog(st, m.castle
     ? `${st.moveNo}. Rochade ${castleKind(m)}: Captain ${sqName(from)} → ${sqName(to)}, Mörser ${sqName(m.castle.rookFrom)} → ${sqName(m.castle.rookTo)}`
     : `${st.moveNo}. ${pieceName(p)} ${sqName(from)} → ${sqName(to)}${m.cap.length ? ` · schlägt ${m.cap.map(sqName).join(', ')}` : ''}`);
@@ -629,7 +711,7 @@ export function cardBlocker(st: GameState, side: Side, key: CardKey): string {
   if (st.phase === 'over') return 'Die Partie ist beendet.';
   if (st.turn !== side) return `Spielbar, wenn die ${SIDE_NAME[side]} am Zug sind.`;
   if (st.fx.played) return 'Pro Zug ist nur eine Karte erlaubt.';
-  if (st.pending || st.fx.shieldPick) return 'Erst die laufende Aktion abschließen.';
+  if (st.pending || picking(st)) return 'Erst die laufende Aktion abschließen.';
   if (st.fx.moved && BEFORE_MOVE_ONLY.includes(key)) return 'Diese Karte wirkt nur vor dem Ziehen.';
   if (key === 'arzt') {
     const t = st.captured[side][st.captured[side].length - 1];
@@ -637,6 +719,11 @@ export function cardBlocker(st: GameState, side: Side, key: CardKey): string {
     if (reviveSquare(st.board, side, t) === null) return 'Auf der Grundreihe ist kein Feld frei.';
   }
   if (key === 'blatt' && !st.hands[opp(side)].some((k) => k !== 'zora')) return 'Die Gegenseite hat keine Karten mehr.';
+  if (key === 'maat') {
+    if (!st.captured[side].includes('stone')) return 'Erst spielbar, wenn schon ein Mannschaftsstein geschlagen wurde.';
+    if (!maatCandidates(st, side).length) return 'Kein Stein kann Bootsmannsmaat werden.';
+  }
+  if (key === 'artikel' && !articleStones(st).length) return 'Kein Mannschaftsstein kann diagonal nach hinten versetzt werden.';
   if (key === 'zora' && side !== 'O') return 'Die Rota Zora steht nur den Offizieren bei.';
   return '';
 }
@@ -664,6 +751,8 @@ export function playCard(prev: GameState, side: Side, handIndex: number, rng: Rn
     pushLog(st, `${PIECES[t].n} kehrt auf ${sqName(at)} zurück`);
   }
   if (key === 'wache') st.fx.shieldPick = true;
+  if (key === 'maat') st.fx.maatPick = true;
+  if (key === 'artikel') st.fx.articlePick = true;
   if (key === 'blatt') {
     // The Rota Zora is no card of the deck and cannot be torn up by the Maltaner Standart.
     const pool = st.hands[o].flatMap((k, i) => (k === 'zora' ? [] : [i]));
@@ -671,7 +760,53 @@ export function playCard(prev: GameState, side: Side, handIndex: number, rng: Rn
     const lost = st.hands[o].splice(i, 1)[0];
     pushLog(st, `${SIDE_NAME[o]} verlieren „${CARDS[lost].t}“`);
   }
-  if (st.fx.moved && !st.fx.shieldPick) finishTurn(st);
+  if (st.fx.moved && !picking(st)) finishTurn(st);
+  st.v++;
+  return st;
+}
+
+/** Plain crew stones that may become Bootsmannsmaat. */
+export function maatCandidates(st: GameState, side: Side = st.turn): number[] {
+  return st.board.flatMap((p, i) => (p && p.s === side && p.t === 'stone' && !p.maat ? [i] : []));
+}
+
+export function chooseMaat(prev: GameState, at: number): GameState {
+  if (!prev.fx.maatPick) throw new Error('Kein Bootsmannsmaat zu bestimmen.');
+  if (!maatCandidates(prev).includes(at)) throw new Error('Wähle einen gewöhnlichen Stein der Mannschaft.');
+  const st = clone(prev);
+  st.board[at] = { ...st.board[at]!, maat: true };
+  st.fx.maatPick = false;
+  pushLog(st, `Der Stein auf ${sqName(at)} wird Bootsmannsmaat`);
+  if (st.fx.moved) finishTurn(st);
+  st.v++;
+  return st;
+}
+
+/**
+ * "Verlesung der Marineartikel": squares a crew stone may be pushed back to – one square diagonally towards the Bilge,
+ * onto a free square. Only plain stones: no promoted stone, Steward, Bootsmannsmaat or piece possessed by Ugur.
+ */
+export function articleTargets(st: GameState, at: number): number[] {
+  const p = st.board[at];
+  if (!p || p.s !== 'M' || p.t !== 'stone' || p.maat || p.ugur) return [];
+  const [r, c] = rc(at);
+  return [-1, 1].filter((dc) => inB(r + 1, c + dc) && !st.board[idx(r + 1, c + dc)]).map((dc) => idx(r + 1, c + dc));
+}
+
+export function articleStones(st: GameState): number[] {
+  return st.board.flatMap((_, i) => (articleTargets(st, i).length ? [i] : []));
+}
+
+export function chooseArticle(prev: GameState, from: number, to: number): GameState {
+  if (!prev.fx.articlePick) throw new Error('Keine Marineartikel offen.');
+  if (!articleTargets(prev, from).includes(to)) throw new Error('Dorthin kann dieser Stein nicht versetzt werden.');
+  const st = clone(prev);
+  st.board[to] = st.board[from];
+  st.board[from] = null;
+  st.fx.articlePick = false;
+  st.lastMove = { from, to, path: [to], cap: [], t: 'stone', s: 'M' };
+  pushLog(st, `Marineartikel: Der Stein auf ${sqName(from)} weicht nach ${sqName(to)} zurück`);
+  if (st.fx.moved) finishTurn(st);
   st.v++;
   return st;
 }
@@ -723,7 +858,7 @@ export function scene(pieces: [string, PieceType | `U:${PieceType}` | 'P:stone']
 
 /** Crew stones the officers could bribe right now: only while they must capture, one that an officer could take. Once per turn. */
 export function bribeTargets(st: GameState): number[] {
-  if (!st.options.steward || st.phase !== 'play' || st.turn !== 'O' || st.pending || st.fx.shieldPick || st.fx.moved || st.fx.bribed) return [];
+  if (!st.options.steward || st.phase !== 'play' || st.turn !== 'O' || st.pending || picking(st) || st.fx.moved || st.fx.bribed) return [];
   if (!st.purse?.O.length || st.fx.noPflicht || st.fx.retreat || calmed(st, 'O') || !mustCapture(st.board, 'O', st.options)) return [];
   const hit = new Set<number>();
   st.board.forEach((p, i) => { if (p && p.s === 'O') rawMoves(st.board, i, st.options).forEach((m) => m.cap.forEach((c) => hit.add(c))); });
@@ -761,7 +896,7 @@ export function canCommandSteward(st: GameState, side: Side, at: number): boolea
 export function stewardMoves(st: GameState, at: number, side: Side = st.turn): number[] {
   const p = st.board[at];
   if (!p || p.t !== 'STW' || !st.options.steward || st.phase !== 'play' || st.turn !== side) return [];
-  if (st.pending || st.fx.shieldPick || st.fx.moved || st.fx.stewardMoved || st.fx.onlyUgur || !st.purse?.[side].length) return [];
+  if (st.pending || picking(st) || st.fx.moved || st.fx.stewardMoved || st.fx.onlyUgur || !st.purse?.[side].length) return [];
   if (!canCommandSteward(st, side, at)) return [];
   const [r, c] = rc(at);
   return D8.map(([dr, dc]) => [r + dr, c + dc]).filter(([rr, cc]) => inB(rr, cc) && !st.board[idx(rr, cc)]).map(([rr, cc]) => idx(rr, cc));

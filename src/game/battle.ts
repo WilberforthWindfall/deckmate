@@ -1,7 +1,7 @@
 // Campaign bridge: turns two armies into a Deckmate starting position and reads the result back.
 // Pure and serializable like rules.ts. The attacker always leads the officers, the defender the crew.
 import {
-  CARDS, newGame, type Army, type BattleInfo, type CardKey, type GameState, type PieceType, type Rng, type Side, type Terrain,
+  extraCard, newGame, type Army, type BattleInfo, type GameState, type PieceType, type Rng, type Side, type Terrain,
 } from './rules.ts';
 
 export const MAX_OFFICERS = { CAP: 1, KAP: 2, KAN: 2, MAR: 2, INF: 8 } as const;
@@ -41,8 +41,7 @@ export function newBattle(info: BattleInfo, rng: Rng): GameState {
   if (Object.keys(removeM).length) deploy.M = removeM;
   if (deploy.O || deploy.M) st.deploy = deploy;
   if (info.terrain === 'gebirge') {
-    const extra = (Object.keys(CARDS) as CardKey[])[Math.floor(rng() * Object.keys(CARDS).length)];
-    st.hands.M.push(extra);
+    st.hands.M.push(extraCard('M', rng));
   }
   st.log = [
     `Schlacht um ${info.province} (${TERRAIN[info.terrain].n}): ${info.attacker.house} greift als Offiziere an, ${info.defender.house} verteidigt als Mannschaft.`,
