@@ -3,7 +3,7 @@
 // in the same step, swap places, or walk into a standing enemy. Clear superiority wins automatically; close fights
 // become a Deckmate battle (see game/battle.ts). Pure and serializable: the UI stores the whole state as JSON.
 import { MAX_STONES, newBattle } from '../game/battle.ts';
-import { CARDS, type Army, type CardKey, type GameState, type Rng } from '../game/rules.ts';
+import { extraCard, type Army, type GameState, type Rng } from '../game/rules.ts';
 import {
   CITY_HEX, CLASSIC, HEX, HEX_ADJ, HOUSES, LAND, PROV, PROVINCES, activateMap, cityHex, hexDist, hexLand, hexName, stepCost, walkPath,
   type HexKey, type House, type MapDef,
@@ -943,12 +943,12 @@ export function battleGame(c: Campaign, id: string, rng: Rng): GameState {
     attacker: { house: hn(att.house), size: Math.min(MAX_ARMY, att.size), spec: att.spec },
     defender: { house: hn(def.house), size: Math.min(MAX_STONES, def.size), spec: noSpec() },
   }, rng);
-  const keys = Object.keys(CARDS) as CardKey[];
+  // Extra cards are further copies of the side's own cards (each side has its own set since 28.12.2026).
   const vet = (a: CArmy) => (xpOn(c) && rankOf(a) >= 2 ? 1 : 0);
-  for (let i = 0; i < vet(att); i++) st.hands.O.push(keys[Math.floor(rng() * keys.length)]);
-  for (let i = 0; i < vet(def); i++) st.hands.M.push(keys[Math.floor(rng() * keys.length)]);
-  for (let i = 0; i < b.attCards; i++) st.hands.O.push(keys[Math.floor(rng() * keys.length)]);
-  for (let i = 0; i < b.defCards; i++) st.hands.M.push(keys[Math.floor(rng() * keys.length)]);
+  for (let i = 0; i < vet(att); i++) st.hands.O.push(extraCard('O', rng));
+  for (let i = 0; i < vet(def); i++) st.hands.M.push(extraCard('M', rng));
+  for (let i = 0; i < b.attCards; i++) st.hands.O.push(extraCard('O', rng));
+  for (let i = 0; i < b.defCards; i++) st.hands.M.push(extraCard('M', rng));
   return st;
 }
 

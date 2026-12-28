@@ -53,12 +53,19 @@ function cardTexture(key: CardKey, side: Side) {
   g.fillText(side === 'M' ? 'MANNSCHAFT' : 'OFFIZIERE', 180, 56);
   g.beginPath(); g.arc(180, 140, 58, 0, Math.PI * 2); g.fillStyle = edge; g.fill();
   g.strokeStyle = '#CDA641'; g.lineWidth = 4; g.stroke();
-  g.fillStyle = '#F4ECD8'; g.font = '64px Georgia, serif'; g.textBaseline = 'middle'; g.fillText(C.sym + '︎', 180, 144);
+  if (!C.img) { g.fillStyle = '#F4ECD8'; g.font = '64px Georgia, serif'; g.textBaseline = 'middle'; g.fillText(C.sym + '︎', 180, 144); }
   g.textBaseline = 'alphabetic';
   g.fillStyle = '#2A1D10'; g.font = '600 32px "Spectral SC", Georgia, serif'; wrap(g, C.t, 180, 248, 300, 36);
   g.strokeStyle = '#A8874A'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(90, 282); g.lineTo(270, 282); g.stroke();
   g.fillStyle = '#3A2C1C'; g.font = '500 21px Figtree, sans-serif'; wrap(g, C.e, 180, 322, 290, 28);
-  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  // Pictures as card symbols (Bootsmannsmaat, The Silvertongue): drawn into the circle once loaded.
+  if (C.img) {
+    const im = new Image();
+    im.onload = () => { g.drawImage(im, 180 - 44, 140 - 44, 88, 88); t.needsUpdate = true; };
+    im.src = C.img;
+  }
+  return t;
 }
 
 function label(txt: string) {
@@ -181,9 +188,15 @@ function makePiece(p: Piece) {
   if (t === 'STW') {
     steward(g, p.coins ?? []);
   } else if (t === 'stone') {
+    // The Bootsmannsmaat is marked by a second stone on top (card rule 28.12.2026).
+    const h = p.maat ? 0.18 : 0;
     add(new THREE.CylinderGeometry(0.38, 0.4, 0.18, 48), MAT.coral, 0.09, g);
-    add(new THREE.TorusGeometry(0.2, 0.03, 10, 40), MAT.coralLight, 0.185, g).rotation.x = Math.PI / 2;
-    add(new THREE.TorusGeometry(0.385, 0.02, 8, 48), MAT.coralLight, 0.12, g).rotation.x = Math.PI / 2;
+    if (p.maat) {
+      add(new THREE.TorusGeometry(0.385, 0.02, 8, 48), MAT.coralLight, 0.12, g).rotation.x = Math.PI / 2;
+      add(new THREE.CylinderGeometry(0.38, 0.4, 0.18, 48), MAT.coral, 0.09 + h, g);
+    }
+    add(new THREE.TorusGeometry(0.2, 0.03, 10, 40), MAT.coralLight, 0.185 + h, g).rotation.x = Math.PI / 2;
+    add(new THREE.TorusGeometry(0.385, 0.02, 8, 48), MAT.coralLight, 0.12 + h, g).rotation.x = Math.PI / 2;
   } else {
     const promoted = t === 'PT' || t === 'PL';
     const demon = !!p.ugur;
@@ -496,15 +509,16 @@ export class Table3D {
     this.handKey = key;
     this.cardGroup.clear();
     this.cardMeshes = [];
-    const slots: Record<Side, [number, number][]> = { M: [[-1.7, 5.55], [0, 5.55], [1.7, 5.55]], O: [[1.7, -5.55], [0, -5.55], [-1.7, -5.55]] };
     const edge = new THREE.MeshStandardMaterial({ color: 0xd8cba8, roughness: 0.8 });
     const back = new THREE.MeshStandardMaterial({ color: 0x6b2a1a, roughness: 0.7 });
     (['M', 'O'] as Side[]).forEach((s) => st.hands[s].forEach((k, i) => {
       const face = new THREE.MeshStandardMaterial({ map: cardTexture(k, s), roughness: 0.65 });
       const m = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.025, 1.8), [edge, edge, face, back, edge, edge]);
+      // Cards in a row in front of each side (four per side since 28.12.2026, more in campaign battles).
       const n = st.hands[s].length;
-      const [x, z] = slots[s][n === 1 ? 1 : i === 0 ? 0 : i === 1 ? 2 : 1];
-      m.position.set(x, -0.36, z);
+      const step = Math.min(1.45, 7.2 / Math.max(1, n));
+      const x = (i - (n - 1) / 2) * step * (s === 'O' ? -1 : 1);
+      m.position.set(x, -0.36, s === 'M' ? 5.55 : -5.55);
       m.rotation.y = (s === 'O' ? Math.PI : 0) + (i % 2 ? -0.06 : 0.06);
       m.castShadow = true; m.receiveShadow = true;
       m.userData.card = { side: s, index: i };

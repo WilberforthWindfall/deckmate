@@ -5,8 +5,8 @@ import { TERRAIN, battleResult, capturedText, deployText } from '../game/battle.
 import { FeedbackButton } from './Feedback.tsx';
 import { gameSnapshot } from '../game/snapshot.ts';
 import {
-  CARDS, COINS, PIECES, SIDE_NAME, bribeTargets, cardBlocker, castleKind, coinsText, legalMoves, pieceName, pieceRule, sqName,
-  stewardMoves, type Coin, type GameState, type Move, type Options, type PieceType, type Side,
+  CARDS, COINS, PIECES, SIDE_NAME, articleStones, articleTargets, bribeTargets, cardBlocker, castleKind, coinsText, legalMoves,
+  maatCandidates, pieceName, pieceRule, picking, sqName, stewardMoves, type CardKey, type Coin, type GameState, type Move, type Options, type PieceType, type Side,
 } from '../game/rules.ts';
 
 interface Props {
@@ -43,6 +43,12 @@ export function CoinChip({ c, n }: { c: Coin; n?: number }) {
 
 const DICE = '⚀⚁⚂⚃⚄⚅';
 
+/** Symbol of a card: Juri's pictures where there is one (28.12.2026), otherwise the character. */
+function CardSym({ k }: { k: CardKey }) {
+  const C = CARDS[k];
+  return C.img ? <img src={C.img} alt="" style={{ width: '72%', height: '72%', objectFit: 'contain' }} /> : <>{C.sym}{'\uFE0E'}</>;
+}
+
 export default function GameView({ state: st, mySide, names, onAction, freeMode, waiting, header, footer, overActions, onOptions, feedback, spectator }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const table = useRef<Table3D | null>(null);
@@ -55,6 +61,8 @@ export default function GameView({ state: st, mySide, names, onAction, freeMode,
   const [sending, setSending] = useState(false);
   const [bribeMode, setBribeMode] = useState(false);
   const [coinAsk, setCoinAsk] = useState<CoinAsk | null>(null);
+  /** Marineartikel: the crew stone chosen to be pushed back (second click picks the square). */
+  const [artSel, setArtSel] = useState<number | null>(null);
   const logRef = useRef<HTMLDivElement>(null);
 
   const controls = (s: Side) => !spectator && (freeMode || mySide === null || mySide === s);
@@ -68,9 +76,12 @@ export default function GameView({ state: st, mySide, names, onAction, freeMode,
 
   const bribes = !freeMode && controls('O') ? bribeTargets(st) : [];
   const ugurPick = st.pending?.kind === 'ugur' && controls('M') ? st.pending.options ?? [] : [];
+  const maatPick = !freeMode && st.fx.maatPick && controls(st.turn) ? maatCandidates(st) : [];
+  const artPick = !freeMode && st.fx.articlePick && controls(st.turn) ? articleStones(st) : [];
+  const artMoves: Move[] = artSel !== null && artPick.includes(artSel) ? articleTargets(st, artSel).map((to) => ({ from: artSel, to, cap: [], path: [to] })) : [];
   const pickable = st.phase === 'setup' && st.deploy
     ? st.board.flatMap((q, i) => (q && controls(q.s) && (st.deploy?.[q.s]?.[q.t] ?? 0) > 0 ? [i] : []))
-    : bribeMode ? bribes : ugurPick.length ? ugurPick : undefined;
+    : bribeMode ? bribes : ugurPick.length ? ugurPick : maatPick.length ? maatPick : artPick.length ? artPick.filter((i) => i !== artSel) : undefined;
   const result = battleResult(st);
 
   const moves = useMemo(() => {
@@ -98,6 +109,18 @@ export default function GameView({ state: st, mySide, names, onAction, freeMode,
     onCard: (side: Side, index: number) => setSelCard({ side, index }),
   });
   handlers.current.onSquare = (i: number) => {
+    if (maatPick.length) {
+      if (maatPick.includes(i)) send({ type: 'maat', at: i });
+      else { setToast('Wähle einen der markierten Steine als Bootsmannsmaat.'); setTimeout(() => setToast(''), 2600); }
+      return;
+    }
+    if (artPick.length) {
+      const m = artMoves.find((x) => x.to === i);
+      if (m) { setArtSel(null); send({ type: 'artikel', from: m.from, to: m.to }); return; }
+      if (artPick.includes(i)) { setArtSel(i); return; }
+      setToast('Wähle einen markierten Mannschaftsstein, dann das Feld schräg dahinter.'); setTimeout(() => setToast(''), 2600);
+      return;
+    }
     if (ugurPick.length) {
       if (ugurPick.includes(i)) send({ type: 'ugur', at: i });
       else { setToast('Wähle einen der markierten Offiziere für Ugur.'); setTimeout(() => setToast(''), 2600); }
@@ -147,11 +170,11 @@ export default function GameView({ state: st, mySide, names, onAction, freeMode,
 
   useEffect(() => {
     table.current?.setLand(st.battle?.land);
-    table.current?.update({ state: st, selected: sel, moves: plainMoves, shieldPick: st.fx.shieldPick && controls(st.turn), selectedCard: selCard, pickable: [...(pickable ?? []), ...castles.map((c) => c.castle!.rookFrom)] });
+    table.current?.update({ state: st, selected: artMoves.length ? artSel : sel, moves: artMoves.length ? artMoves : plainMoves, shieldPick: st.fx.shieldPick && controls(st.turn), selectedCard: selCard, pickable: [...(pickable ?? []), ...castles.map((c) => c.castle!.rookFrom)] });
   });
 
   useEffect(() => { if (follow && st.phase === 'play') table.current?.face(st.turn); }, [st.turn, st.phase, follow]);
-  useEffect(() => { setSel(null); setCastleAsk(null); setCoinAsk(null); setBribeMode(false); }, [st.v]);
+  useEffect(() => { setSel(null); setCastleAsk(null); setCoinAsk(null); setBribeMode(false); setArtSel(null); }, [st.v]);
   // The log shows the whole game; keep it scrolled to the latest move unless the player scrolled up to read.
   const recordLen = st.record?.length ?? st.log.length;
   useEffect(() => {
@@ -172,13 +195,16 @@ export default function GameView({ state: st, mySide, names, onAction, freeMode,
   const chips: string[] = [];
   if (st.fx.noPflicht) chips.push('Keine Schlagpflicht');
   if (st.fx.calm) chips.push(`Ruhe vor dem Sturm: ${SIDE_NAME[st.fx.calm]} schlagen nicht`);
-  if (st.fx.retreat) chips.push('Böe: 1 Feld in jede Richtung');
+  if (st.fx.retreat) chips.push('Böe: Zusatzschritt, 1 Feld in jede Richtung');
+  if (st.fx.gust && !st.fx.moved) chips.push('Böe-Schritt gemacht – jetzt regulär ziehen');
   if (st.fx.shieldPick) chips.push('Figur für Ehrenwache wählen');
+  if (st.fx.maatPick) chips.push('Stein für den Bootsmannsmaat wählen');
+  if (st.fx.articlePick) chips.push('Marineartikel: Stein zurückversetzen');
   if (st.fx.onlyUgur) chips.push('Rota Zora: Die Mannschaft ist verwirrt, nur Ugur zieht');
   if (st.fx.bribed) chips.push('Steward bestochen');
   if (st.fx.stewardMoved) chips.push('Steward bewegt');
-  if (st.fx.played && !st.fx.moved && !st.fx.shieldPick && st.phase === 'play') chips.push('Karte gespielt – jetzt ziehen');
-  if (st.fx.moved && !st.fx.shieldPick) chips.push('Gezogen – Karte noch möglich');
+  if (st.fx.played && !st.fx.moved && !picking(st) && !st.fx.retreat && !st.fx.gust && st.phase === 'play') chips.push('Karte gespielt – jetzt ziehen');
+  if (st.fx.moved && !picking(st)) chips.push('Gezogen – Karte noch möglich');
   (['M', 'O'] as Side[]).forEach((s) => { if (st.fx.skip[s]) chips.push(`${SIDE_NAME[s]} setzen nächsten Zug aus`); });
   st.board.forEach((q) => { if (q?.shielded) chips.push(`${pieceName(q)} unter Ehrenwache`); });
 
@@ -195,8 +221,8 @@ export default function GameView({ state: st, mySide, names, onAction, freeMode,
   const turnDot = st.phase === 'over' ? st.winner : st.phase === 'play' && !freeMode ? st.turn : null;
 
   const card = selCard ? st.hands[selCard.side][selCard.index] : undefined;
-  const afterMoveWait = !freeMode && st.phase === 'play' && !!st.fx.moved && !st.fx.shieldPick && controls(st.turn);
-  const stuck = !freeMode && st.phase === 'play' && controls(st.turn) && !st.pending && !st.fx.shieldPick && !st.fx.moved
+  const afterMoveWait = !freeMode && st.phase === 'play' && !!st.fx.moved && !picking(st) && controls(st.turn);
+  const stuck = !freeMode && st.phase === 'play' && controls(st.turn) && !st.pending && !picking(st) && !st.fx.moved
     && !st.board.some((q, i) => q && q.s === st.turn && legalMoves(st, i).length);
   const cardWhy = card && selCard ? (freeMode ? 'In Testszenen gibt es keine Karten.' : !controls(selCard.side) ? 'Das ist eine Karte der Gegenseite.' : cardBlocker(st, selCard.side, card)) : '';
 
@@ -231,6 +257,11 @@ export default function GameView({ state: st, mySide, names, onAction, freeMode,
           <button type="button" aria-label="Näher heran" onClick={() => table.current?.zoom(-1.5)}>+</button>
           <button type="button" aria-label="Weiter weg" onClick={() => table.current?.zoom(1.5)}>−</button>
         </div>
+        {!freeMode && st.phase === 'play' && (st.fx.maatPick || st.fx.articlePick) && controls(st.turn) && (
+          <div className="toast" role="status" style={{ top: 'auto', bottom: 64 }}>{st.fx.maatPick
+            ? 'Bootsmannsmaat: Tippe einen markierten Stein an. Er bekommt einen zweiten Stein obendrauf.'
+            : artSel === null ? 'Marineartikel: Tippe einen markierten Mannschaftsstein an.' : 'Marineartikel: Tippe jetzt das Feld schräg dahinter an.'}</div>
+        )}
         {!freeMode && st.phase === 'play' && st.fx.shieldPick && controls(st.turn) && (
           <div className="toast" role="status" style={{ top: 'auto', bottom: 64 }}>Ehrenwache: Tippe jetzt eine eigene Figur an. Sie wird geschützt, danach ziehst du wie gewohnt.</div>
         )}
@@ -253,9 +284,9 @@ export default function GameView({ state: st, mySide, names, onAction, freeMode,
               <div className="spot-head">{mySide !== null && names?.[spotlight.side] ? `${names[spotlight.side]} spielt` : spotlight.side === 'M' ? 'Die Mannschaft spielt' : 'Die Offiziere spielen'} eine Karte</div>
               <div className={`spot-card ${spotlight.side}`}>
                 <div className="spot-side">{spotlight.side === 'M' ? 'Mannschaft' : 'Offiziere'}</div>
-                <div className="spot-sym" aria-hidden="true">{CARDS[spotlight.key].sym}{'\uFE0E'}</div>
+                <div className="spot-sym" aria-hidden="true"><CardSym k={spotlight.key} /></div>
                 <h2>{CARDS[spotlight.key].t}</h2>
-                <p className="spot-story">{CARDS[spotlight.key][spotlight.side]}</p>
+                <p className="spot-story">{CARDS[spotlight.key].story}</p>
                 <p className="spot-effect">{CARDS[spotlight.key].e}</p>
               </div>
               <button type="button" className="primary" autoFocus onClick={dismissCard}>Verstanden</button>
@@ -310,7 +341,7 @@ export default function GameView({ state: st, mySide, names, onAction, freeMode,
         {!waiting && !freeMode && !spectator && st.phase === 'setup' && !st.deploy && (
           <div className="overlay"><div className="dialog">
             <h2>{st.battle ? `Schlacht um ${st.battle.province}` : 'Klar zum Auslaufen'}</h2>
-            <p>{st.battle ? 'Die Karten liegen vor jeder Seite auf dem Tisch.' : 'Jede Seite hat zwei Karten erhalten. Sie liegen vor ihr auf dem Tisch.'} Pro Zug darf eine Karte gespielt werden, vor oder nach dem Ziehen.</p>
+            <p>{st.battle ? 'Die Karten liegen vor jeder Seite auf dem Tisch.' : 'Jede Seite hat ihre vier Karten vor sich auf dem Tisch, jede ist einmal spielbar.'} Pro Zug darf eine Karte gespielt werden, vor oder nach dem Ziehen.</p>
             {(st.options.zora || st.options.ugur || st.options.steward) && (
               <div className="ext-list">
                 {st.options.zora && <div><b>Die Rota Zora</b> liegt bei den Offizieren: einmal pro Partie ein weiterer Zug.</div>}
@@ -410,7 +441,7 @@ export default function GameView({ state: st, mySide, names, onAction, freeMode,
           <div className="card">
             <h2>{CARDS[card].t}</h2>
             <div className={`side ${selCard.side}`}>Karte der {SIDE_NAME[selCard.side]}</div>
-            <div className="story">{CARDS[card][selCard.side]}</div>
+            <div className="story">{CARDS[card].story}</div>
             <div>{CARDS[card].e}</div>
             {!spectator && <div className="row" style={{ marginTop: 12 }}>
               <button type="button" className={cardWhy ? 'muted' : 'primary'} disabled={sending} onClick={() => { if (!cardWhy) { send({ type: 'card', side: selCard.side, index: selCard.index }); setSelCard(null); } }}>Karte ausspielen</button>
@@ -422,6 +453,10 @@ export default function GameView({ state: st, mySide, names, onAction, freeMode,
         <div className="card">
           {st.fx.shieldPick && controls(st.turn) ? <>
             <h2>Ehrenwache</h2><div className="rule">Klicke eine Figur der {SIDE_NAME[st.turn]} an. Sie ist bis zum Ende des nächsten gegnerischen Zugs geschützt.</div>
+          </> : st.fx.maatPick && controls(st.turn) ? <>
+            <h2>Bootsmannsmaat</h2><div className="rule">Klicke einen gewöhnlichen Stein der Mannschaft an. Er wird Bootsmannsmaat und darf ab jetzt auch diagonal rückwärts ziehen. Steine neben ihm dürfen zweimal diagonal vorwärts ziehen.</div>
+          </> : st.fx.articlePick && controls(st.turn) ? <>
+            <h2>Verlesung der Marineartikel</h2><div className="rule">Klicke einen markierten Mannschaftsstein an und dann ein freies Feld schräg hinter ihm (Richtung Bilge).</div>
           </> : p ? <>
             <h2>{pieceName(p)}</h2>
             <div className={`side ${p.t === 'STW' ? '' : p.s}`} style={{ marginBottom: 8 }}>{p.t === 'STW' ? 'neutral' : SIDE_NAME[p.s]} · Feld {sqName(sel!)}{p.shielded ? ' · unter Ehrenwache' : ''}</div>

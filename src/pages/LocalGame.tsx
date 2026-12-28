@@ -9,7 +9,9 @@ type Put = [string, PieceType | `U:${PieceType}` | 'P:stone'];
 interface Scene {
   label: string; pieces: Put[]; hint: string;
   /** Scenes for the rule extensions are played by the normal turn order (cards and coins included). */
-  play?: { turn: Side; hands?: Partial<Record<Side, CardKey[]>>; purse?: Record<Side, Coin[]>; coins?: Record<string, Coin[]> };
+  play?: { turn: Side; hands?: Partial<Record<Side, CardKey[]>>; purse?: Record<Side, Coin[]>; coins?: Record<string, Coin[]>;
+    /** Pieces already captured before the scene starts (Bootsmannsmaat needs a captured crew stone). */
+    captured?: Partial<Record<Side, PieceType[]>> };
 }
 
 const SCENES: Record<string, Scene> = {
@@ -30,6 +32,18 @@ const SCENES: Record<string, Scene> = {
   zora: {
     label: 'Rota Zora', hint: 'Die Offiziere spielen die Rota Zora und ziehen. Weil Ugur (schwarzer Kaplan e4) schon erwacht ist, darf er allein für die Mannschaft ziehen, danach sind die Offiziere wieder dran.',
     pieces: [['d8', 'FL'], ['a8', 'KAN'], ['e4', 'U:KAP'], ['h1', 'stone'], ['c1', 'stone']], play: { turn: 'O', hands: { O: ['zora'] } },
+  },
+  boee: {
+    label: 'Böe von Steuerbord', hint: 'Die Mannschaft spielt die Böe: Ein Stein darf zuerst 1 Feld in jede Richtung ziehen (z. B. d4 → d3), danach folgt ein normaler Zug.',
+    pieces: [['d8', 'FL'], ['f6', 'KAP'], ['d4', 'stone'], ['b2', 'stone'], ['g1', 'stone']], play: { turn: 'M', hands: { M: ['boee'] } },
+  },
+  maat: {
+    label: 'Bootsmannsmaat', hint: 'Die Mannschaft spielt den Bootsmannsmaat und wählt d4. Er darf danach auch diagonal rückwärts ziehen. Der Stein c3 neben ihm darf zweimal diagonal vorwärts ziehen (z. B. nach a5).',
+    pieces: [['d8', 'FL'], ['g7', 'INF'], ['d4', 'stone'], ['c3', 'stone'], ['f2', 'stone'], ['h1', 'stone']], play: { turn: 'M', hands: { M: ['maat'] }, captured: { M: ['stone'] } },
+  },
+  artikel: {
+    label: 'Marineartikel', hint: 'Die Offiziere spielen die Marineartikel: Wähle einen markierten Mannschaftsstein und dann ein freies Feld schräg hinter ihm.',
+    pieces: [['d8', 'FL'], ['a8', 'KAN'], ['d5', 'stone'], ['f4', 'stone'], ['b2', 'stone'], ['g1', 'stone']], play: { turn: 'O', hands: { O: ['artikel'] } },
   },
   steward: {
     label: 'Steward', hint: 'Der Mörser a8 müsste a3 schlagen. Die Offiziere können den Stein stattdessen mit einer Münze bestechen („Steward bestechen“). Der Steward b5 lässt sich von beiden Seiten gegen eine Münze 1 Feld bewegen.',
@@ -80,6 +94,7 @@ export default function LocalGame() {
       next.turn = s.play.turn;
       next.hands = { M: s.play.hands?.M ?? [], O: s.play.hands?.O ?? [] };
       next.purse = s.play.purse;
+      next.captured = { M: s.play.captured?.M ?? [], O: s.play.captured?.O ?? [] };
       for (const [sq, coins] of Object.entries(s.play.coins ?? {})) {
         const i = next.board.findIndex((_, k) => 'abcdefgh'[k % 8] + (8 - Math.floor(k / 8)) === sq);
         if (next.board[i]) next.board[i] = { ...next.board[i]!, coins };

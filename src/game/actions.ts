@@ -1,7 +1,7 @@
 // One entry point for every player action, shared by the local and the online game
 // (and later by a Cloud Function that validates moves on the server).
 import {
-  applyMove, bribe, chooseShield, chooseUgur, endTurn, moveSteward, playCard, resign, resolveConversion, resolvePromotionRoll,
+  applyMove, bribe, chooseArticle, chooseMaat, chooseShield, chooseUgur, endTurn, moveSteward, playCard, resign, resolveConversion, resolvePromotionRoll,
   rollDie, startGame, type Coin, type GameState, type PieceType, type Rng, type Side,
 } from './rules.ts';
 import { removePiece } from './battle.ts';
@@ -15,6 +15,8 @@ export type Action =
   | { type: 'convert'; t: PieceType }
   | { type: 'card'; side: Side; index: number }
   | { type: 'shield'; at: number }
+  | { type: 'maat'; at: number }
+  | { type: 'artikel'; from: number; to: number }
   | { type: 'endTurn' }
   | { type: 'remove'; at: number }
   | { type: 'resign'; side: Side }
@@ -50,6 +52,8 @@ function apply(st: GameState, a: Action, rng: Rng): GameState {
     case 'convert': return resolveConversion(st, a.t);
     case 'card': return playCard(st, a.side, a.index, rng);
     case 'shield': return chooseShield(st, a.at);
+    case 'maat': return chooseMaat(st, a.at);
+    case 'artikel': return chooseArticle(st, a.from, a.to);
     case 'endTurn': return endTurn(st, st.turn);
     case 'remove': return removePiece(st, a.at);
     case 'resign': return resign(st, a.side);

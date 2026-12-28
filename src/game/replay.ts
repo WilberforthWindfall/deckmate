@@ -12,7 +12,7 @@ export function frame(st: GameState): string {
   let b = '';
   for (const p of st.board) {
     if (!p) { b += '..'; continue; }
-    const flag = p.ugur ? 'u' : p.t === 'STW' ? String(Math.min(9, p.coins?.length ?? 0)) : p.shielded ? '*' : '.';
+    const flag = p.ugur ? 'u' : p.t === 'STW' ? String(Math.min(9, p.coins?.length ?? 0)) : p.shielded ? '*' : p.maat ? 'm' : '.';
     b += CODE[p.t] + flag;
   }
   const lm = st.lastMove ? `${st.lastMove.from},${st.lastMove.to}` : '';
@@ -28,7 +28,7 @@ export function readFrame(f: string): Frame {
     const t = TYPE[c];
     if (flag === 'u') board.push({ t, s: 'M', ugur: true });
     else if (t === 'STW') board.push({ t, s: 'M', coins: Array(Number(flag) || 0).fill('penny') });
-    else board.push({ t, s: PIECES[t].s, ...(flag === '*' ? { shielded: true } : {}) });
+    else board.push({ t, s: PIECES[t].s, ...(flag === '*' ? { shielded: true } : {}), ...(flag === 'm' ? { maat: true as const } : {}) });
   }
   const last = lm ? (lm.split(',').map(Number) as [number, number]) : null;
   return { board, turn: (turn === 'X' ? 'M' : turn) as Side, moveNo: Number(moveNo), recordLen: Number(rec), last };
