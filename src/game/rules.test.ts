@@ -90,7 +90,7 @@ test('Offiziere: Schlagpflicht sperrt ruhige Züge anderer Figuren', () => {
   assert.deepEqual(targets(st, 'a8'), ['a3']);
 });
 
-test('Beförderung: Pasch ergibt Turm, sonst Läufer, danach Seitenwechsel', () => {
+test('Beförderung: Pasch ergibt Mörser, sonst Kaplan, danach Seitenwechsel', () => {
   const st = scene([['b7', 'stone'], ['g8', 'FL'], ['h6', 'KAP']]);
   st.turn = 'M';
   const moved = applyMove(st, f('b7'), f('a8'));
@@ -107,7 +107,7 @@ test('Fähnrich: Doppelschritt aus der Startreihe und Umwandlung auf Reihe 1', (
   st.turn = 'O';
   assert.deepEqual(targets(st, 'd7'), ['d5', 'd6']);
   const conv = scene([['d2', 'INF'], ['e1', 'stone'], ['a1', 'stone'], ['e8', 'FL']]);
-  conv.turn = 'O';
+  conv.turn = 'O'; conv.captured.O = ['CAP'];
   assert.deepEqual(targets(conv, 'd2'), ['e1']);
   const moved = applyMove(conv, f('d2'), f('e1'));
   assert.equal(moved.pending?.kind, 'promoO');
@@ -297,7 +297,7 @@ test('Ausgespielte Karte wird für die Gegenseite gemerkt', () => {
 
 test('Geschlagene Figuren als Text', async () => {
   const { capturedText } = await import('./battle.ts');
-  assert.equal(capturedText(['stone', 'stone', 'PT']), '2 Steine, 1 beförderter Turm');
+  assert.equal(capturedText(['stone', 'stone', 'PT']), '2 Steine, 1 beförderter Mörser');
   assert.equal(capturedText([]), '');
 });
 

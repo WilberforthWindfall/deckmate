@@ -67,7 +67,10 @@ export interface GameState {
     gust?: boolean;
     /** A card waits for its target: Bootsmannsmaat (choose a stone), Marineartikel (choose a stone and a square). */
     maatPick?: boolean; articlePick?: boolean };
-  pending: null | { kind: 'promoM' | 'promoO' | 'ugur'; at: number; options?: number[] };
+  /** `waited`: a Fähnrich that had to wait on row 1 is converted at the start of the officers' turn (does not use up the move). */
+  pending: null | { kind: 'promoM' | 'promoO' | 'ugur'; at: number; options?: number[]; waited?: true };
+  /** The officers have used their one bribe of the game (tester decision 28.12.2026). */
+  bribeUsed?: true;
   /** 2 = Captain (king piece) on d8, First Lieutenant on e8 (19.11.2026). Missing = older games with the king piece on e8. */
   layout?: number;
   /** Coins each side may still place on Stewards. */
@@ -100,15 +103,18 @@ export const PIECES: Record<PieceType, { n: string; s: Side; r: string }> = {
   KAN: { n: 'Mörser', s: 'O', r: 'Zieht wie der Turm im Schach.' },
   KAP: { n: 'Kaplan', s: 'O', r: 'Zieht wie der Läufer im Schach.' },
   MAR: { n: 'Marine', s: 'O', r: 'Zieht wie der Springer im Schach und überspringt Figuren.' },
-  INF: { n: 'Fähnrich', s: 'O', r: 'Zieht wie der Bauer im Schach: 1 Feld vorwärts, aus der Startreihe wahlweise 2. Schlägt 1 Feld diagonal vorwärts. Auf Reihe 1 wird er umgewandelt.' },
-  PT: { n: 'Beförderter Stein (Turm)', s: 'M', r: 'Entsteht bei Pasch auf dem Achterdeck. Zieht und schlägt wie ein Turm. Gilt als Offizier und hat Schlagpflicht.' },
-  PL: { n: 'Beförderter Stein (Läufer)', s: 'M', r: 'Entsteht ohne Pasch auf dem Achterdeck. Zieht und schlägt wie ein Läufer. Gilt als Offizier und hat Schlagpflicht.' },
+  INF: { n: 'Fähnrich', s: 'O', r: 'Zieht wie der Bauer im Schach: 1 Feld vorwärts, aus der Startreihe wahlweise 2. Schlägt 1 Feld diagonal vorwärts. Auf Reihe 1 wird er in eine Figur umgewandelt, die den Offizieren bereits geschlagen wurde. Gibt es keine, wartet er dort, bis eine verfügbar ist.' },
+  PT: { n: 'Mörser (befördert)', s: 'M', r: 'Entsteht bei Pasch auf dem Achterdeck. Zieht und schlägt wie ein Mörser. Gilt als Offizier: Kann er schlagen, muss er selbst schlagen.' },
+  PL: { n: 'Kaplan (befördert)', s: 'M', r: 'Entsteht ohne Pasch auf dem Achterdeck. Zieht und schlägt wie ein Kaplan. Gilt als Offizier: Kann er schlagen, muss er selbst schlagen.' },
   STW: { n: 'Steward', s: 'M', r: 'Bestochener Mannschaftsstein. Kann nicht geschlagen werden und schlägt nicht, er steht im Weg. Jede Seite darf ihn vor ihrem Zug 1 Feld in jede Richtung bewegen, wenn eine eigene Figur neben ihm steht oder ihn schlagen könnte – dafür legt sie eine Münze auf ihn. Für den Sieg der Offiziere muss er nicht geschlagen werden.' },
 };
 
+/** Promoted stones without the suffix, for texts that already say what they are. */
+const PLAIN_NAME: Partial<Record<PieceType, string>> = { PT: 'Mörser', PL: 'Kaplan' };
+
 /** Display name of a piece on the board (Ugur and Steward included). */
 export function pieceName(p: Piece): string {
-  if (p.ugur) return `Ugur (${PIECES[p.t].n})`;
+  if (p.ugur) return `Ugur (${PLAIN_NAME[p.t] ?? PIECES[p.t].n})`;
   if (p.maat) return 'Bootsmannsmaat';
   return PIECES[p.t].n;
 }
@@ -119,7 +125,7 @@ export function pieceRule(p: Piece): string {
   if (!p.ugur) return PIECES[p.t].r;
   const base = p.t === 'INF'
     ? 'Zieht wie ein Fähnrich, aber in Gegenrichtung (zum Achterdeck). Erreicht er das Achterdeck, springt Ugur auf einen Offizier über und der Fähnrich kehrt zu den Offizieren zurück.'
-    : `Zieht und schlägt wie ${p.t === 'FL' ? 'der Captain' : p.t === 'CAP' ? 'der First Lieutenant' : `ein ${PIECES[p.t].n}`}.`;
+    : `Zieht und schlägt wie ${p.t === 'FL' ? 'der Captain' : p.t === 'CAP' ? 'der First Lieutenant' : `ein ${PLAIN_NAME[p.t] ?? PIECES[p.t].n}`}.`;
   return `Vom Dämon Ugur besessen und von der Mannschaft geführt. ${base} Ugur hat keine Schlagpflicht – Dämonen kennen keine Ehre.`;
 }
 
@@ -325,10 +331,11 @@ export const PROMOTED: PieceType[] = ['PT', 'PL'];
 
 /**
  * Officers are obliged to capture. Plain crew stones are not (fixed rule since 19.10.2026), but a stone promoted on the
- * Achterdeck becomes an officer and from then on must capture: if it can capture, the crew's move must be a capture.
+ * Achterdeck becomes an officer and from then on must capture itself (tester decision 28.12.2026: no plain stone may
+ * capture in its place; only between several such officers there is a choice). Ugur has no capture obligation.
  */
 export function mustCapture(board: Square[], side: Side, options: Options): boolean {
-  return board.some((p, i) => p && p.s === side && (side === 'O' || PROMOTED.includes(p.t))
+  return board.some((p, i) => p && p.s === side && (side === 'O' || (PROMOTED.includes(p.t) && !p.ugur))
     && rawMoves(board, i, options).some((m) => m.cap.length));
 }
 
@@ -357,8 +364,11 @@ export function legalMoves(st: GameState, from: number, free = false): Move[] {
   }
   if (p.t === 'FL' && !retreat) mv.push(...castleMoves(st, from));
   if (calmed(st, p.s)) return mv.filter((m) => !m.cap.length);
-  const exempt = own && (st.fx.noPflicht || st.fx.retreat);
-  if (!exempt && mustCapture(st.board, p.s, st.options)) mv = mv.filter((m) => m.cap.length);
+  const exempt = own && (st.fx.noPflicht || st.fx.retreat || st.fx.onlyUgur);
+  if (!exempt && mustCapture(st.board, p.s, st.options)) {
+    if (p.s === 'M' && (p.ugur || !PROMOTED.includes(p.t))) return [];
+    mv = mv.filter((m) => m.cap.length);
+  }
   return mv;
 }
 
@@ -475,7 +485,7 @@ export function startGame(prev: GameState, side: Side, note?: string): GameState
   return st;
 }
 
-function finishTurn(st: GameState) {
+function finishTurn(st: GameState, depth = 0) {
   const w = winnerOf(st.board);
   if (w) {
     st.phase = 'over'; st.winner = w;
@@ -502,6 +512,40 @@ function finishTurn(st: GameState) {
     if (other === 'M') st.fx.zora = false;
     pushLog(st, `${SIDE_NAME[other]} setzen aus – ${SIDE_NAME[ending]} ziehen erneut`);
   } else st.turn = other;
+  offerWaitingConversion(st);
+  ensureMovable(st, depth);
+}
+
+const hasMove = (st: GameState) => st.board.some((p, i) => p && p.s === st.turn && legalMoves(st, i).length > 0);
+
+/**
+ * Nobody may be left without a move. If the officers have blocked the crew, the free squares of the Bilge are filled
+ * with new stones – every time (tester decision 28.12.2026). If that does not help, or the officers are blocked
+ * (hardly possible), the side sits out.
+ */
+function ensureMovable(st: GameState, depth = 0) {
+  if (st.phase !== 'play' || st.pending || picking(st) || st.fx.moved || hasMove(st)) return;
+  if (st.turn === 'M' && !st.fx.onlyUgur) {
+    let n = 0;
+    for (let c = 0; c < 8; c++) if (!st.board[idx(7, c)]) { st.board[idx(7, c)] = { t: 'stone', s: 'M' }; n++; }
+    if (n) pushLog(st, `Die Mannschaft ist blockiert – die Bilge füllt sich wieder (${n} ${n === 1 ? 'neuer Stein' : 'neue Steine'})`);
+    if (hasMove(st)) return;
+  }
+  if (depth > 0) return;
+  pushLog(st, `${SIDE_NAME[st.turn]} haben keinen erlaubten Zug und setzen aus`);
+  finishTurn(st, depth + 1);
+}
+
+/** Figures a Fähnrich on row 1 may become: only those the officers have already lost (tester decision 28.12.2026). */
+export function conversionOptions(st: GameState): PieceType[] {
+  return (['CAP', 'KAN', 'KAP', 'MAR'] as PieceType[]).filter((t) => st.captured.O.includes(t));
+}
+
+/** A Fähnrich waiting on row 1 is converted at the start of the officers' turn, as soon as a figure is available. */
+function offerWaitingConversion(st: GameState) {
+  if (st.phase !== 'play' || st.turn !== 'O' || st.pending || !conversionOptions(st).length) return;
+  const c = Array.from({ length: 8 }, (_, k) => k).find((k) => { const p = st.board[idx(7, k)]; return p?.t === 'INF' && p.s === 'O'; });
+  if (c !== undefined) st.pending = { kind: 'promoO', at: idx(7, c), waited: true };
 }
 
 function ugurCanMove(st: GameState): boolean {
@@ -596,7 +640,13 @@ function afterMove(st: GameState) {
 
 export function endTurn(prev: GameState, side: Side): GameState {
   if (prev.phase !== 'play' || prev.turn !== side) throw new Error('Du bist gerade nicht am Zug.');
-  if (!prev.fx.moved) throw new Error('Erst ziehen, dann den Zug beenden.');
+  if (!prev.fx.moved) {
+    // Older games may be stuck without a legal move: "end turn" gets them going again.
+    if (prev.pending || picking(prev) || hasMove(prev)) throw new Error('Erst ziehen, dann den Zug beenden.');
+    const st = clone(prev);
+    ensureMovable(st); st.v++;
+    return st;
+  }
   if (prev.fx.shieldPick) throw new Error('Erst eine Figur für die Ehrenwache wählen.');
   if (prev.fx.maatPick || prev.fx.articlePick) throw new Error('Erst die ausgespielte Karte abschließen.');
   const st = clone(prev);
@@ -666,8 +716,11 @@ export function applyMove(prev: GameState, from: number, to: number, path?: numb
     if (st.phase === 'over') { st.v++; return st; }
     afterMove(st);
   } else if (moved.t === 'stone' && tr === 0 && !winnerOf(st.board)) st.pending = { kind: 'promoM', at: to };
-  else if (moved.t === 'INF' && moved.s === 'O' && tr === 7 && !winnerOf(st.board)) st.pending = { kind: 'promoO', at: to };
-  else afterMove(st);
+  else if (moved.t === 'INF' && moved.s === 'O' && tr === 7 && !winnerOf(st.board) && conversionOptions(st).length) st.pending = { kind: 'promoO', at: to };
+  else {
+    if (moved.t === 'INF' && moved.s === 'O' && tr === 7) pushLog(st, `Der Fähnrich wartet auf ${sqName(to)}, bis eine geschlagene Figur verfügbar ist`);
+    afterMove(st);
+  }
   st.v++;
   return st;
 }
@@ -677,9 +730,11 @@ export function resolvePromotionRoll(prev: GameState, dice: [number, number]): G
   const st = clone(prev);
   const pasch = dice[0] === dice[1];
   const was = st.board[st.pending!.at];
-  st.board[st.pending!.at] = { t: pasch ? 'PT' : 'PL', s: 'M', ...(was?.possessed ? { possessed: true as const } : {}) };
+  // A possessed stone shows itself on promotion: Ugur leads it openly and knows no capture obligation (28.12.2026).
+  st.board[st.pending!.at] = { t: pasch ? 'PT' : 'PL', s: 'M', ...(was?.possessed ? { ugur: true as const } : {}) };
   st.lastDice = dice;
-  pushLog(st, `Würfel ${dice[0]} + ${dice[1]}: ${pasch ? 'Pasch → Turm' : 'kein Pasch → Läufer'}`);
+  pushLog(st, `Würfel ${dice[0]} + ${dice[1]}: ${pasch ? 'Pasch → Mörser' : 'kein Pasch → Kaplan'}`);
+  if (was?.possessed) pushLog(st, 'Der beförderte Stein war besessen! Ugur zeigt sich offen.');
   st.pending = null; st.lastMove = null;
   afterMove(st); st.v++;
   return st;
@@ -688,11 +743,16 @@ export function resolvePromotionRoll(prev: GameState, dice: [number, number]): G
 export function resolveConversion(prev: GameState, t: PieceType): GameState {
   if (prev.pending?.kind !== 'promoO') throw new Error('Keine Umwandlung offen.');
   if (!['CAP', 'KAN', 'KAP', 'MAR'].includes(t)) throw new Error('Ungültige Figur.');
+  if (!conversionOptions(prev).includes(t)) throw new Error('Diese Figur wurde noch nicht geschlagen.');
   const st = clone(prev);
+  const waited = st.pending!.waited;
   st.board[st.pending!.at] = { t, s: 'O' };
+  // The figure is back in play, so the Schiffsarzt cannot fetch it a second time.
+  st.captured.O.splice(st.captured.O.lastIndexOf(t), 1);
   pushLog(st, `Fähnrich wird ${PIECES[t].n}`);
   st.pending = null; st.lastMove = null;
-  afterMove(st); st.v++;
+  if (waited) { offerWaitingConversion(st); ensureMovable(st); } else afterMove(st);
+  st.v++;
   return st;
 }
 
@@ -760,7 +820,7 @@ export function playCard(prev: GameState, side: Side, handIndex: number, rng: Rn
     const lost = st.hands[o].splice(i, 1)[0];
     pushLog(st, `${SIDE_NAME[o]} verlieren „${CARDS[lost].t}“`);
   }
-  if (st.fx.moved && !picking(st)) finishTurn(st);
+  if (st.fx.moved && !picking(st)) finishTurn(st); else ensureMovable(st);
   st.v++;
   return st;
 }
@@ -777,7 +837,7 @@ export function chooseMaat(prev: GameState, at: number): GameState {
   st.board[at] = { ...st.board[at]!, maat: true };
   st.fx.maatPick = false;
   pushLog(st, `Der Stein auf ${sqName(at)} wird Bootsmannsmaat`);
-  if (st.fx.moved) finishTurn(st);
+  if (st.fx.moved) finishTurn(st); else ensureMovable(st);
   st.v++;
   return st;
 }
@@ -806,7 +866,7 @@ export function chooseArticle(prev: GameState, from: number, to: number): GameSt
   st.fx.articlePick = false;
   st.lastMove = { from, to, path: [to], cap: [], t: 'stone', s: 'M' };
   pushLog(st, `Marineartikel: Der Stein auf ${sqName(from)} weicht nach ${sqName(to)} zurück`);
-  if (st.fx.moved) finishTurn(st);
+  if (st.fx.moved) finishTurn(st); else ensureMovable(st);
   st.v++;
   return st;
 }
@@ -819,7 +879,7 @@ export function chooseShield(prev: GameState, at: number): GameState {
   st.board[at] = { ...p, shielded: true };
   st.fx.shieldPick = false;
   pushLog(st, `Ehrenwache schützt ${pieceName(p)} auf ${sqName(at)}`);
-  if (st.fx.moved) finishTurn(st);
+  if (st.fx.moved) finishTurn(st); else ensureMovable(st);
   st.v++;
   return st;
 }
@@ -856,9 +916,9 @@ export function scene(pieces: [string, PieceType | `U:${PieceType}` | 'P:stone']
 
 // ---------- Steward (rule extension 19.11.2026) ----------
 
-/** Crew stones the officers could bribe right now: only while they must capture, one that an officer could take. Once per turn. */
+/** Crew stones the officers could bribe right now: only while they must capture, one that an officer could take. Once per game. */
 export function bribeTargets(st: GameState): number[] {
-  if (!st.options.steward || st.phase !== 'play' || st.turn !== 'O' || st.pending || picking(st) || st.fx.moved || st.fx.bribed) return [];
+  if (!st.options.steward || st.phase !== 'play' || st.turn !== 'O' || st.pending || picking(st) || st.fx.moved || st.fx.bribed || st.bribeUsed) return [];
   if (!st.purse?.O.length || st.fx.noPflicht || st.fx.retreat || calmed(st, 'O') || !mustCapture(st.board, 'O', st.options)) return [];
   const hit = new Set<number>();
   st.board.forEach((p, i) => { if (p && p.s === 'O') rawMoves(st.board, i, st.options).forEach((m) => m.cap.forEach((c) => hit.add(c))); });
@@ -875,9 +935,10 @@ export function bribe(prev: GameState, at: number, coin: Coin): GameState {
   st.board[at] = { t: 'STW', s: 'M', coins: [coin], ...(q.possessed ? { possessed: true as const } : {}) };
   // Only the bribed stone drops out of the capture obligation (it can no longer be captured); an obligation towards
   // other stones remains (clarified by the testers 22.11.2026).
-  st.fx.bribed = true;
+  st.fx.bribed = true; st.bribeUsed = true;
   st.lastMove = null;
   pushLog(st, `Offiziere legen einen ${COINS[coin].n} auf den Stein ${sqName(at)} – er wird Steward und kann nicht mehr geschlagen werden`);
+  ensureMovable(st);
   st.v++;
   return st;
 }
@@ -915,6 +976,7 @@ export function moveSteward(prev: GameState, from: number, to: number, coin: Coi
   st.fx.stewardMoved = true;
   st.lastMove = { from, to, path: [to], cap: [], t: 'STW', s: 'M' };
   pushLog(st, `${SIDE_NAME[side]} legen einen ${COINS[coin].n} auf den Steward und schicken ihn ${sqName(from)} → ${sqName(to)}`);
+  ensureMovable(st);
   st.v++;
   return st;
 }

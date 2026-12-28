@@ -5,8 +5,8 @@ import { TERRAIN, battleResult, capturedText, deployText } from '../game/battle.
 import { FeedbackButton } from './Feedback.tsx';
 import { gameSnapshot } from '../game/snapshot.ts';
 import {
-  CARDS, COINS, PIECES, SIDE_NAME, articleStones, articleTargets, bribeTargets, cardBlocker, castleKind, coinsText, legalMoves,
-  maatCandidates, pieceName, pieceRule, picking, sqName, stewardMoves, type CardKey, type Coin, type GameState, type Move, type Options, type PieceType, type Side,
+  CARDS, COINS, PIECES, SIDE_NAME, articleStones, articleTargets, bribeTargets, cardBlocker, castleKind, coinsText, conversionOptions, legalMoves,
+  maatCandidates, pieceName, pieceRule, picking, sqName, stewardMoves, type CardKey, type Coin, type GameState, type Move, type Options, type Side,
 } from '../game/rules.ts';
 
 interface Props {
@@ -298,13 +298,13 @@ export default function GameView({ state: st, mySide, names, onAction, freeMode,
             <div className="dialog promo-dialog">
               {st.pending.kind === 'promoM' ? <>
                 <h2>Beförderung auf {sqName(st.pending.at)}</h2>
-                <p>Der Stein hat das Achterdeck erreicht. Pasch ergibt einen Turm (schwarz), kein Pasch einen Läufer (weiß).</p>
+                <p>Der Stein hat das Achterdeck erreicht. Pasch ergibt einen Mörser (schwarz), kein Pasch einen Kaplan (weiß).</p>
                 <div className="dice big" aria-hidden="true">⚂ ⚄</div>
                 <div className="row" style={{ justifyContent: 'center' }}><button type="button" className="primary" autoFocus disabled={sending} onClick={() => send({ type: 'roll' })}>Würfeln</button></div>
               </> : <>
                 <h2>Umwandlung auf {sqName(st.pending.at)}</h2>
-                <p>Der Fähnrich hat Reihe 1 erreicht. Welcher Offizier soll er werden?</p>
-                <div className="pick-grid">{(['CAP', 'KAN', 'KAP', 'MAR'] as PieceType[]).map((t) =>
+                <p>{st.pending.waited ? 'Der wartende Fähnrich kann jetzt umgewandelt werden. Danach zieht ihr wie gewohnt.' : 'Der Fähnrich hat Reihe 1 erreicht.'} Zur Wahl stehen eure geschlagenen Figuren. Welche soll er werden?</p>
+                <div className="pick-grid">{conversionOptions(st).map((t) =>
                   <button key={t} type="button" disabled={sending} onClick={() => send({ type: 'convert', t })}><b>{PIECES[t].n}</b><span>{PIECES[t].r.split('.')[0]}</span></button>)}</div>
               </>}
             </div>
@@ -415,11 +415,11 @@ export default function GameView({ state: st, mySide, names, onAction, freeMode,
         {bribes.length > 0 && !bribeMode && (
           <div className="card promo">
             <h2>Schlagpflicht – oder bestechen?</h2>
-            <div className="rule">Legt eine Münze auf einen Mannschaftsstein, den ihr schlagen müsstet. Er wird zum Steward und ist unschlagbar. Die Schlagpflicht gegenüber anderen Steinen bleibt.</div>
+            <div className="rule">Legt eine Münze auf einen Mannschaftsstein, den ihr schlagen müsstet. Er wird zum Steward und ist unschlagbar. Die Schlagpflicht gegenüber anderen Steinen bleibt. Das geht nur einmal pro Partie.</div>
             <div className="row" style={{ marginTop: 10 }}><button type="button" disabled={sending} onClick={() => { setSel(null); setBribeMode(true); }}>Steward bestechen</button></div>
           </div>
         )}
-        {stuck && <div className="card"><div className="warn">Die {SIDE_NAME[st.turn]} haben gerade keinen erlaubten Zug. Das sollte nicht passieren: Bitte mach einen Screenshot, damit der Fehler behoben werden kann.</div></div>}
+        {stuck && <div className="card"><div className="warn">Die {SIDE_NAME[st.turn]} haben gerade keinen erlaubten Zug.</div><div className="row" style={{ marginTop: 10 }}><button type="button" className="primary" disabled={sending} onClick={() => send({ type: 'endTurn' })}>Weiter</button></div></div>}
         {st.lastDice && <div className="card"><div className="lbl">Letzter Wurf</div><div className="dice">{DICE[st.lastDice[0] - 1]} {DICE[st.lastDice[1] - 1]}</div></div>}
 
         {!freeMode && (
