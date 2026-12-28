@@ -3,7 +3,7 @@ import { SIDE_NAME, sqName, type GameState, type PieceType } from './rules.ts';
 
 /** Crew in lower case, officers in upper case. */
 const CODE: Record<PieceType, string> = { stone: 's', PT: 't', PL: 'l', FL: 'F', CAP: 'C', KAN: 'K', KAP: 'P', MAR: 'M', INF: 'I', STW: 'w' };
-export const LEGEND = 'Mannschaft klein: s Stein, t befördert (Turm), l befördert (Läufer), w Steward · Offiziere groß: F Captain, C First Lieutenant, K Mörser, P Kaplan, M Marine, I Fähnrich · Ugur: Offizierszeichen klein (z. B. p = Ugur-Kaplan) · * unter Ehrenwache · + Bootsmannsmaat';
+export const LEGEND = 'Mannschaft klein: s Stein, t befördert (Mörser), l befördert (Kaplan), w Steward · Offiziere groß: F Captain, C First Lieutenant, K Mörser, P Kaplan, M Marine, I Fähnrich · Ugur: Offizierszeichen klein mit ! (z. B. p! = Ugur-Kaplan) · * unter Ehrenwache · + Bootsmannsmaat';
 
 export function boardText(st: GameState): string {
   const rows: string[] = [];
@@ -11,7 +11,7 @@ export function boardText(st: GameState): string {
     const cells = [];
     for (let c = 0; c < 8; c++) {
       const p = st.board[r * 8 + c];
-      cells.push(p ? (p.ugur ? CODE[p.t].toLowerCase() : CODE[p.t]) + (p.shielded ? '*' : p.maat ? '+' : ' ') : '. ');
+      cells.push(p ? (p.ugur ? CODE[p.t].toLowerCase() : CODE[p.t]) + (p.shielded ? '*' : p.maat ? '+' : p.ugur ? '!' : ' ') : '. ');
     }
     rows.push(`${8 - r}  ${cells.join('')}`);
   }

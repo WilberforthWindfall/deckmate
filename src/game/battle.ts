@@ -80,10 +80,10 @@ export function deployText(st: GameState, side: Side): string {
 export const PLURAL: Record<PieceType, [string, string]> = {
   CAP: ['First Lieutenant', 'First Lieutenants'], KAP: ['Kaplan', 'Kapläne'], KAN: ['Mörser', 'Mörser'], MAR: ['Marine', 'Marines'],
   INF: ['Fähnrich', 'Fähnriche'], stone: ['Stein', 'Steine'], FL: ['Captain', 'Captains'],
-  PT: ['beförderter Turm', 'beförderte Türme'], PL: ['beförderter Läufer', 'beförderte Läufer'], STW: ['Steward', 'Stewards'],
+  PT: ['beförderter Mörser', 'beförderte Mörser'], PL: ['beförderter Kaplan', 'beförderte Kapläne'], STW: ['Steward', 'Stewards'],
 };
 
-/** Captured pieces of one side as text, e.g. "3 Steine, 1 beförderter Turm". */
+/** Captured pieces of one side as text, e.g. "3 Steine, 1 beförderter Mörser". */
 export function capturedText(list: PieceType[]): string {
   const n = new Map<PieceType, number>();
   for (const t of list) n.set(t, (n.get(t) ?? 0) + 1);
@@ -106,7 +106,8 @@ export function battleResult(st: GameState): BattleResult | null {
   const offBefore = Object.values(officerLineup(b.attacker)).reduce((x, y) => x + y, 0);
   const offAfter = count('O');
   const crewBefore = crewLineup(b.defender);
-  const crewAfter = count('M');
+  // A refilled Bilge must not make the army larger than it was before the battle.
+  const crewAfter = Math.min(count('M'), crewBefore);
   const attacker = {
     house: b.attacker.house, size: offAfter, lost: Math.max(0, offBefore - offAfter),
     spec: { CAP: count('O', 'CAP'), KAP: count('O', 'KAP'), KAN: count('O', 'KAN'), MAR: count('O', 'MAR') },

@@ -204,12 +204,7 @@ function makePiece(p: Piece) {
     const acc = demon ? MAT.ember : t === 'PT' ? MAT.ivory : t === 'PL' ? MAT.ebony : MAT.brass;
     const kind = t === 'PT' ? 'KAN' : t === 'PL' ? 'KAP' : t;
     if (kind === 'INF') { const y = body(g, mat, 0.32, 0.14); add(new THREE.TorusGeometry(0.15, 0.03, 10, 32), acc, y, g).rotation.x = Math.PI / 2; add(new THREE.SphereGeometry(0.17, 32, 20), mat, y + 0.13, g); }
-    if (kind === 'KAN' && !promoted) mortar(g, mat, acc);
-    if (kind === 'KAN' && promoted) {
-      const y = body(g, mat, 0.5, 0.22);
-      add(new THREE.CylinderGeometry(0.27, 0.25, 0.14, 32), mat, y + 0.07, g);
-      for (let i = 0; i < 4; i++) { const a = (i * Math.PI) / 2 + Math.PI / 4; add(new THREE.BoxGeometry(0.11, 0.12, 0.11), acc, y + 0.2, g, Math.cos(a) * 0.19, Math.sin(a) * 0.19); }
-    }
+    if (kind === 'KAN') mortar(g, mat, acc);
     if (kind === 'KAP') {
       const y = body(g, mat, 0.6, 0.14);
       add(new THREE.TorusGeometry(0.14, 0.03, 10, 32), acc, y, g).rotation.x = Math.PI / 2;
