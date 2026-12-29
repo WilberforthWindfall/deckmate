@@ -212,6 +212,7 @@ function campaignStatus(g: CampaignDoc, me: string) {
 function statusText(g: GameDoc, me: string) {
   if (g.status === 'open') return 'wartet auf Gegenseite';
   if (g.status === 'over') return g.state.winner ? `${SIDE_NAME[g.state.winner]} gewannen` : 'beendet';
+  if (g.state.void) return 'nicht gewertet, wird wiederholt';
   if (g.state.phase === 'setup') return 'vor dem Ablegen';
   const turnUid = g.players[g.state.turn];
   return turnUid === me ? 'du bist am Zug' : `${SIDE_NAME[g.state.turn]} am Zug`;

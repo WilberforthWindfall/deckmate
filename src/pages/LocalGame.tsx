@@ -52,6 +52,16 @@ const SCENES: Record<string, Scene> = {
     pieces: [['d8', 'FL'], ['a8', 'KAN'], ['a3', 'stone'], ['c4', 'stone'], ['b5', 'STW'], ['g1', 'stone']],
     play: { turn: 'O', purse: { M: ['penny', 'halfpenny', 'farthing'], O: ['sov', 'crown', 'shilling'] }, coins: { b5: ['florin'] } },
   },
+  stewardUgur: {
+    label: 'Besessener Steward', hint: 'Der Stein a3 ist besessen. Die Offiziere bestechen ihn („Steward bestechen“): Er schlägt sofort den Mörser a8 und nimmt eine Münze. Danach ziehen Offiziere und Mannschaft, dann schlägt er im Wechsel den nächsten Mannschaftsstein und den nächsten Offizier.',
+    pieces: [['d8', 'FL'], ['e8', 'CAP'], ['a8', 'KAN'], ['h8', 'MAR'], ['d7', 'INF'], ['f7', 'INF'], ['a3', 'P:stone'], ['c1', 'stone'], ['e3', 'stone'], ['g3', 'stone'], ['h2', 'stone']],
+    play: { turn: 'O', purse: { M: ['penny', 'farthing'], O: ['crown', 'shilling', 'penny'] } },
+  },
+  stewardEnde: {
+    label: 'Steward: Offiziere starr', hint: 'Der Captain ist der einzige Führungsoffizier und müsste c7 schlagen. Bestechen die Offiziere den besessenen Stein, schlägt der Steward den Captain: Die Offiziere stehen starr, und die Mannschaft gewinnt, sobald sie den Steward schlagen kann.',
+    pieces: [['d8', 'FL'], ['h7', 'INF'], ['g5', 'INF'], ['c7', 'P:stone'], ['a1', 'stone'], ['c1', 'stone'], ['e1', 'stone'], ['g1', 'stone'], ['h2', 'stone']],
+    play: { turn: 'O', purse: { M: ['penny'], O: ['crown', 'shilling'] } },
+  },
 };
 
 const newId = () => `lokal-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
@@ -78,6 +88,8 @@ export default function LocalGame() {
       if (p) base = { ...st, turn: p.s, fx: { ...st.fx, noPflicht: false, retreat: false } };
     }
     const next = act(base, a, Math.random);
+    // A game that did not count is repeated as a new one.
+    if (a.type === 'restart') { setIsScene(false); gameId.current = newId(); }
     setSt(next);
   }
 

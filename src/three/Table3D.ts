@@ -111,6 +111,9 @@ const MARK = {
   last: new THREE.MeshBasicMaterial({ color: 0x3fb6ff, transparent: true, opacity: 0.5 }),
   lastFrom: new THREE.MeshBasicMaterial({ color: 0x3fb6ff, transparent: true, opacity: 0.28 }),
   lastEdge: new THREE.MeshBasicMaterial({ color: 0x8fd8ff }),
+  // Strike of the possessed Steward: Ugur's ember.
+  strike: new THREE.MeshBasicMaterial({ color: 0xd8261a, transparent: true, opacity: 0.4 }),
+  strikeEdge: new THREE.MeshBasicMaterial({ color: 0xff6a4d }),
 };
 
 function add(geo: THREE.BufferGeometry, mat: THREE.Material, y: number, parent: THREE.Object3D, x = 0, z = 0) {
@@ -168,10 +171,13 @@ function mortar(g: THREE.Object3D, mat: THREE.Material, acc: THREE.Material) {
   add(new THREE.CylinderGeometry(0.03, 0.03, 0.5, 10), acc, 0, tube).rotation.z = Math.PI / 2;
 }
 
-function steward(g: THREE.Group, coins: string[]) {
-  add(new THREE.CylinderGeometry(0.38, 0.4, 0.18, 48), MAT.silver, 0.09, g);
-  add(new THREE.TorusGeometry(0.2, 0.03, 10, 40), MAT.silverDark, 0.185, g).rotation.x = Math.PI / 2;
-  add(new THREE.TorusGeometry(0.385, 0.02, 8, 48), MAT.silverDark, 0.12, g).rotation.x = Math.PI / 2;
+function steward(g: THREE.Group, coins: string[], demon = false) {
+  // The possessed Steward wears Ugur's black with the glowing trim.
+  const mat = demon ? MAT.demon : MAT.silver, trim = demon ? MAT.ember : MAT.silverDark;
+  add(new THREE.CylinderGeometry(0.38, 0.4, 0.18, 48), mat, 0.09, g);
+  add(new THREE.TorusGeometry(0.2, 0.03, 10, 40), trim, 0.185, g).rotation.x = Math.PI / 2;
+  add(new THREE.TorusGeometry(0.385, 0.02, 8, 48), trim, 0.12, g).rotation.x = Math.PI / 2;
+  if (demon) add(new THREE.TorusGeometry(0.42, 0.025, 8, 48), MAT.ember, 0.03, g).rotation.x = Math.PI / 2;
   // Coins stacked loosely on top, each in its metal and size.
   coins.forEach((c, i) => {
     const k = COINS[c as keyof typeof COINS] ?? COINS.penny;
@@ -186,7 +192,7 @@ function makePiece(p: Piece) {
   const g = new THREE.Group();
   const t = p.t;
   if (t === 'STW') {
-    steward(g, p.coins ?? []);
+    steward(g, p.coins ?? [], !!p.ugur);
   } else if (t === 'stone') {
     // The Bootsmannsmaat is marked by a second stone on top (card rule 28.12.2026).
     const h = p.maat ? 0.18 : 0;
@@ -413,7 +419,24 @@ export class Table3D {
     const st = view.state;
     const lm = st.lastMove;
     const animate = !this.reduce && prev && lm && this.shownBoard && st.v === this.shownV + 1 && this.shownBoard[lm.from]?.t === lm.t && this.meshes[lm.from];
-    if (animate && !this.busy) {
+    const strikes = !this.reduce && prev && this.shownBoard && st.v === this.shownV + 1 && st.strikes?.v === st.v ? st.strikes.moves : [];
+    if (strikes.length && !this.busy) {
+      // First the player's move, then the possessed Steward strikes.
+      this.busy = true;
+      this.hoverMove = null;
+      this.markGroup.clear();
+      const queue: (Move & { t: string })[] = [...(animate ? [lm!] : []), ...strikes.map((m) => ({ ...m, t: 'STW' }))];
+      const next = () => {
+        const m = queue.shift();
+        if (!m || !this.meshes[m.from]) { this.busy = false; this.rebuild(this.view!.state); this.renderCaptured(this.view!.state); this.marks(); return; }
+        this.animateMove(m, () => {
+          for (const c of m.cap) this.meshes[c] = null;
+          this.meshes[m.to] = this.meshes[m.from]; this.meshes[m.from] = null;
+          next();
+        });
+      };
+      next();
+    } else if (animate && !this.busy) {
       this.busy = true;
       this.hoverMove = null;
       this.markGroup.clear();
@@ -483,6 +506,10 @@ export class Table3D {
       this.flat(new THREE.PlaneGeometry(0.96, 0.96), MARK.last, lm.to, 0.053);
       for (const i of [lm.from, lm.to]) this.flat(frameGeo(), MARK.lastEdge, i, 0.055);
       if (lm.path.length > 1) lm.path.slice(0, -1).forEach((i) => this.flat(new THREE.CircleGeometry(0.12, 24), MARK.lastEdge, i, 0.055));
+    }
+    if (v.state.strikes?.v === v.state.v) for (const m of v.state.strikes.moves) {
+      this.flat(new THREE.PlaneGeometry(0.96, 0.96), MARK.strike, m.to, 0.054);
+      for (const i of [m.from, m.to]) this.flat(frameGeo(), MARK.strikeEdge, i, 0.057);
     }
     if (v.shieldPick) v.state.board.forEach((p, i) => { if (p && p.s === v.state.turn && p.t !== 'STW') this.flat(new THREE.RingGeometry(0.4, 0.5, 48), MARK.pick, i, 0.06); });
     v.pickable?.forEach((i) => this.flat(new THREE.RingGeometry(0.4, 0.5, 48), MARK.pick, i, 0.06));

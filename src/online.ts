@@ -213,7 +213,8 @@ export async function sendAction(user: User, id: string, a: Action): Promise<voi
     const next = act(g.state, a, Math.random);
     coins = newCoins(g.state, next);
     const update: { state: GameState; updatedAt: ReturnType<typeof serverTimestamp>; status?: string } = { state: next, updatedAt: serverTimestamp() };
-    if (next.phase === 'over' && g.state.phase !== 'over') update.status = 'over';
+    // A game that does not count stays open: it is repeated in place.
+    if (next.phase === 'over' && g.state.phase !== 'over' && !next.void) update.status = 'over';
     tx.update(ref, update);
     if (next.phase === 'over' && g.state.phase !== 'over' && next.winner && !g.campaign) {
       const winUid = g.players[next.winner], loseUid = g.players[opp(next.winner)];
