@@ -13,7 +13,7 @@ export interface Piece {
   t: PieceType; s: Side; shielded?: boolean;
   /** Ugur sleeps in this crew stone. Known to nobody – the UI must never show it. */
   possessed?: true;
-  /** Former officer possessed by Ugur: led by the crew, painted black, no capture obligation. */
+  /** Former officer possessed by Ugur: led by the crew, painted black, no capture obligation. On a Steward: the possessed Steward. */
   ugur?: true;
   /** Coins lying on a Steward. */
   coins?: Coin[];
@@ -73,6 +73,12 @@ export interface GameState {
   bribeUsed?: true;
   /** 2 = Captain (king piece) on d8, First Lieutenant on e8 (19.11.2026). Missing = older games with the king piece on e8. */
   layout?: number;
+  /** The possessed Steward (bribed stone that hid Ugur, 29.12.2026) is on the board and strikes by his own rules. */
+  demon?: Demon;
+  /** The possessed Steward's strikes during the last action, so the table can show them after the move. */
+  strikes?: { v: number; moves: Move[] };
+  /** Nobody is left who could win: the game does not count and has to be repeated. */
+  void?: true;
   /** Coins each side may still place on Stewards. */
   purse?: Record<Side, Coin[]>;
   /** Compact board after every action, for the replay library (see replay.ts). */
@@ -93,6 +99,17 @@ export interface GameState {
   lastCard?: { side: Side; key: CardKey; moveNo: number; v: number } | null;
 }
 
+export interface Demon {
+  /** Side whose figure he takes next; after every turn of the crew it is his turn, alternating between the sides. */
+  next: Side;
+  /** First strike right after the bribe: the officers that had to capture the stone. */
+  first?: number[];
+  /** His turn has come; `stewardTurn` carries it out (it needs the dice). */
+  due?: true;
+  /** Side he has knocked out: it no longer moves, and the other side wins as soon as it can capture him. */
+  out?: Side;
+}
+
 export const SIDE_NAME: Record<Side, string> = { M: 'Mannschaft', O: 'Offiziere' };
 export const opp = (s: Side): Side => (s === 'M' ? 'O' : 'M');
 
@@ -106,7 +123,7 @@ export const PIECES: Record<PieceType, { n: string; s: Side; r: string }> = {
   INF: { n: 'Fähnrich', s: 'O', r: 'Zieht wie der Bauer im Schach: 1 Feld vorwärts, aus der Startreihe wahlweise 2. Schlägt 1 Feld diagonal vorwärts. Auf Reihe 1 wird er in eine Figur umgewandelt, die den Offizieren bereits geschlagen wurde. Gibt es keine, wartet er dort, bis eine verfügbar ist.' },
   PT: { n: 'Mörser (befördert)', s: 'M', r: 'Entsteht bei Pasch auf dem Achterdeck. Zieht und schlägt wie ein Mörser. Gilt als Offizier: Kann er schlagen, muss er selbst schlagen.' },
   PL: { n: 'Kaplan (befördert)', s: 'M', r: 'Entsteht ohne Pasch auf dem Achterdeck. Zieht und schlägt wie ein Kaplan. Gilt als Offizier: Kann er schlagen, muss er selbst schlagen.' },
-  STW: { n: 'Steward', s: 'M', r: 'Bestochener Mannschaftsstein. Kann nicht geschlagen werden und schlägt nicht, er steht im Weg. Jede Seite darf ihn vor ihrem Zug 1 Feld in jede Richtung bewegen, wenn eine eigene Figur neben ihm steht oder ihn schlagen könnte – dafür legt sie eine Münze auf ihn. Für den Sieg der Offiziere muss er nicht geschlagen werden.' },
+  STW: { n: 'Steward', s: 'M', r: 'Bestochener Mannschaftsstein. Kann nicht geschlagen werden und schlägt nicht, er steht im Weg. Jede Seite darf ihn vor ihrem Zug 1 Feld in jede Richtung bewegen, wenn eine eigene Figur neben ihm steht oder ihn schlagen könnte – dafür legt sie eine Münze auf ihn. Für den Sieg der Offiziere muss er nicht geschlagen werden. Steckte Ugur in dem Stein, wird er zum besessenen Steward und schlägt selbst.' },
 };
 
 /** Promoted stones without the suffix, for texts that already say what they are. */
@@ -114,6 +131,7 @@ const PLAIN_NAME: Partial<Record<PieceType, string>> = { PT: 'Mörser', PL: 'Kap
 
 /** Display name of a piece on the board (Ugur and Steward included). */
 export function pieceName(p: Piece): string {
+  if (p.t === 'STW' && p.ugur) return 'Besessener Steward';
   if (p.ugur) return `Ugur (${PLAIN_NAME[p.t] ?? PIECES[p.t].n})`;
   if (p.maat) return 'Bootsmannsmaat';
   return PIECES[p.t].n;
@@ -123,6 +141,7 @@ export function pieceName(p: Piece): string {
 export function pieceRule(p: Piece): string {
   if (p.maat) return `${PIECES.stone.r} Als Bootsmannsmaat darf er zusätzlich 1 Feld diagonal rückwärts ziehen (aber nicht rückwärts schlagen). Ein gewöhnlicher Stein neben ihm darf zweimal diagonal vorwärts ziehen, ohne zu schlagen.`;
   if (!p.ugur) return PIECES[p.t].r;
+  if (p.t === 'STW') return 'In ihm steckt Ugur. Nach jedem Zug der Mannschaft schlägt er abwechselnd den nächststehenden Mannschaftsstein und den nächststehenden Offizier, egal wie weit und was im Weg steht; bei gleicher Entfernung entscheidet der Würfel. Für jede geschlagene Figur nimmt er ihrer Seite eine Münze ab. Er kommt sofort aus dem Spiel, wenn Offiziere und Mannschaft ihn zugleich schlagen könnten. Hat er eine Seite ausgeschaltet, gewinnt die andere, sobald sie ihn schlagen kann. Bewegen darf man ihn wie jeden Steward.';
   const base = p.t === 'INF'
     ? 'Zieht wie ein Fähnrich, aber in Gegenrichtung (zum Achterdeck). Erreicht er das Achterdeck, springt Ugur auf einen Offizier über und der Fähnrich kehrt zu den Offizieren zurück.'
     : `Zieht und schlägt wie ${p.t === 'FL' ? 'der Captain' : p.t === 'CAP' ? 'der First Lieutenant' : `ein ${PLAIN_NAME[p.t] ?? PIECES[p.t].n}`}.`;
@@ -417,6 +436,9 @@ export function winnerOf(board: Square[]): Side | null {
   return null;
 }
 
+/** Winner by the pieces on the board. Once the possessed Steward has knocked a side out, only his capture ends the game. */
+const outcome = (st: GameState): Side | null => (st.demon?.out ? null : winnerOf(st.board));
+
 const clone = (st: GameState): GameState => JSON.parse(JSON.stringify(st));
 const pushLog = (st: GameState, line: string) => {
   st.log = [line, ...st.log].slice(0, 30);
@@ -486,7 +508,7 @@ export function startGame(prev: GameState, side: Side, note?: string): GameState
 }
 
 function finishTurn(st: GameState, depth = 0) {
-  const w = winnerOf(st.board);
+  const w = outcome(st);
   if (w) {
     st.phase = 'over'; st.winner = w;
     st.winReason = w === 'M' ? 'Der Captain ist gefallen.' : 'Die Mannschaft ist geschlagen.';
@@ -500,7 +522,10 @@ function finishTurn(st: GameState, depth = 0) {
   if (st.fx.calm === ending) st.fx.calm = null;
   st.moveNo++;
   const other = opp(ending);
-  if (st.fx.skip[other] > 0) {
+  // The possessed Steward follows every turn of the crew, also one it has to sit out.
+  let crewDone = ending === 'M';
+  if (st.demon?.out === other) crewDone = true; // a side that is knocked out has no more turns
+  else if (st.fx.skip[other] > 0) {
     st.fx.skip[other]--;
     // Rota Zora confuses the crew, but not Ugur's mind: if he is awake (and can move), only he takes the crew's turn.
     if (other === 'M' && st.fx.zora && ugurCanMove(st)) {
@@ -509,9 +534,10 @@ function finishTurn(st: GameState, depth = 0) {
       pushLog(st, 'Die Mannschaft ist verwirrt – nur Ugur lässt sich nicht beirren und zieht');
       return;
     }
-    if (other === 'M') st.fx.zora = false;
+    if (other === 'M') { st.fx.zora = false; crewDone = true; }
     pushLog(st, `${SIDE_NAME[other]} setzen aus – ${SIDE_NAME[ending]} ziehen erneut`);
   } else st.turn = other;
+  if (st.demon && crewDone) { st.demon.due = true; return; }
   offerWaitingConversion(st);
   ensureMovable(st, depth);
 }
@@ -567,17 +593,22 @@ function possess(st: GameState, at: number) {
   st.board[at] = { t: q.t, s: 'M', ugur: true };
   pushLog(st, `Ugur ergreift ${PIECES[q.t].n} auf ${sqName(at)} – die Figur kämpft jetzt für die Mannschaft`);
   if (q.t === 'FL') {
-    const heirs = st.board.flatMap((p, i) => (p && p.s === 'O' && p.t === 'CAP' ? [i] : [])).sort((a, b) => dist(a, at) - dist(b, at));
-    if (!heirs.length) {
+    if (!crownHeir(st, at)) {
       st.phase = 'over'; st.winner = 'M';
       st.winReason = 'Ugur hat den Captain ergriffen, und kein First Lieutenant kann das Kommando übernehmen.';
       pushLog(st, 'Mannschaft gewinnen');
-      return;
     }
-    st.board[heirs[0]] = { ...st.board[heirs[0]]!, t: 'FL' };
-    st.castleLost = { ...(st.castleLost ?? {}), FL: true };
-    pushLog(st, `Der First Lieutenant auf ${sqName(heirs[0])} übernimmt als neuer Captain das Kommando`);
   }
+}
+
+/** The First Lieutenant nearest to `at` takes over as the new Captain. False if there is none. */
+function crownHeir(st: GameState, at: number): boolean {
+  const heirs = st.board.flatMap((p, i) => (p && p.s === 'O' && p.t === 'CAP' ? [i] : [])).sort((a, b) => dist(a, at) - dist(b, at));
+  if (!heirs.length) return false;
+  st.board[heirs[0]] = { ...st.board[heirs[0]]!, t: 'FL' };
+  st.castleLost = { ...(st.castleLost ?? {}), FL: true };
+  pushLog(st, `Der First Lieutenant auf ${sqName(heirs[0])} übernimmt als neuer Captain das Kommando`);
+  return true;
 }
 
 /**
@@ -633,7 +664,7 @@ export function hasPlayableCard(st: GameState, side: Side): boolean {
  * The turn then waits for a card or an explicit "end turn"; otherwise it passes at once.
  */
 function afterMove(st: GameState) {
-  if (winnerOf(st.board)) { finishTurn(st); return; }
+  if (outcome(st)) { finishTurn(st); return; }
   st.fx.moved = true;
   if (!hasPlayableCard(st, st.turn)) finishTurn(st);
 }
@@ -715,8 +746,8 @@ export function applyMove(prev: GameState, from: number, to: number, path?: numb
     else if (opts.length > 1) { st.pending = { kind: 'ugur', at: to, options: opts }; st.v++; return st; }
     if (st.phase === 'over') { st.v++; return st; }
     afterMove(st);
-  } else if (moved.t === 'stone' && tr === 0 && !winnerOf(st.board)) st.pending = { kind: 'promoM', at: to };
-  else if (moved.t === 'INF' && moved.s === 'O' && tr === 7 && !winnerOf(st.board) && conversionOptions(st).length) st.pending = { kind: 'promoO', at: to };
+  } else if (moved.t === 'stone' && tr === 0 && !outcome(st)) st.pending = { kind: 'promoM', at: to };
+  else if (moved.t === 'INF' && moved.s === 'O' && tr === 7 && !outcome(st) && conversionOptions(st).length) st.pending = { kind: 'promoO', at: to };
   else {
     if (moved.t === 'INF' && moved.s === 'O' && tr === 7) pushLog(st, `Der Fähnrich wartet auf ${sqName(to)}, bis eine geschlagene Figur verfügbar ist`);
     afterMove(st);
@@ -766,6 +797,13 @@ export function reviveSquare(board: Square[], side: Side, t: PieceType): number 
   return null;
 }
 
+/** The figure the Schiffsarzt would bring back (index in `captured`). A Captain whose command has passed on stays down. */
+function lastLost(st: GameState, side: Side): number {
+  const list = st.captured[side];
+  for (let i = list.length - 1; i >= 0; i--) if (list[i] !== 'FL') return i;
+  return -1;
+}
+
 export function cardBlocker(st: GameState, side: Side, key: CardKey): string {
   if (st.phase === 'setup') return 'Die Partie hat noch nicht begonnen.';
   if (st.phase === 'over') return 'Die Partie ist beendet.';
@@ -774,7 +812,7 @@ export function cardBlocker(st: GameState, side: Side, key: CardKey): string {
   if (st.pending || picking(st)) return 'Erst die laufende Aktion abschließen.';
   if (st.fx.moved && BEFORE_MOVE_ONLY.includes(key)) return 'Diese Karte wirkt nur vor dem Ziehen.';
   if (key === 'arzt') {
-    const t = st.captured[side][st.captured[side].length - 1];
+    const t = st.captured[side][lastLost(st, side)];
     if (!t) return 'Bisher wurde keine eigene Figur geschlagen.';
     if (reviveSquare(st.board, side, t) === null) return 'Auf der Grundreihe ist kein Feld frei.';
   }
@@ -805,7 +843,7 @@ export function playCard(prev: GameState, side: Side, handIndex: number, rng: Rn
   if (key === 'kopf') { st.fx.calm = o; pushLog(st, `${SIDE_NAME[o]} dürfen im nächsten Zug nicht schlagen`); }
   if (key === 'boee') st.fx.retreat = true;
   if (key === 'arzt') {
-    const t = st.captured[side].pop()!;
+    const t = st.captured[side].splice(lastLost(st, side), 1)[0];
     const at = reviveSquare(st.board, side, t)!;
     st.board[at] = { t, s: side };
     pushLog(st, `${PIECES[t].n} kehrt auf ${sqName(at)} zurück`);
@@ -887,6 +925,12 @@ export function chooseShield(prev: GameState, at: number): GameState {
 export function resign(prev: GameState, side: Side): GameState {
   if (prev.phase === 'over') throw new Error('Die Partie ist beendet.');
   const st = clone(prev);
+  // The knocked-out side cannot win any more, not even when the other one gives up.
+  if (st.demon?.out === opp(side)) {
+    pushLog(st, `${SIDE_NAME[side]} geben auf`);
+    voidGame(st); st.v++;
+    return st;
+  }
   st.phase = 'over'; st.winner = opp(side);
   st.winReason = side === 'M' ? 'Die Mannschaft hat sich ergeben.' : 'Die Offiziere haben die Flagge gestrichen.';
   pushLog(st, `${SIDE_NAME[side]} geben auf`);
@@ -932,13 +976,17 @@ export function bribe(prev: GameState, at: number, coin: Coin): GameState {
   const st = clone(prev);
   st.purse!.O.splice(ci, 1);
   const q = st.board[at]!;
-  st.board[at] = { t: 'STW', s: 'M', coins: [coin], ...(q.possessed ? { possessed: true as const } : {}) };
+  const hunters = st.board.flatMap((p, i) => (p && p.s === 'O' && canHit(st, 'O', at, i) ? [i] : []));
+  st.board[at] = { t: 'STW', s: 'M', coins: [coin], ...(q.possessed ? { ugur: true as const } : {}) };
   // Only the bribed stone drops out of the capture obligation (it can no longer be captured); an obligation towards
   // other stones remains (clarified by the testers 22.11.2026).
   st.fx.bribed = true; st.bribeUsed = true;
   st.lastMove = null;
   pushLog(st, `Offiziere legen einen ${COINS[coin].n} auf den Stein ${sqName(at)} – er wird Steward und kann nicht mehr geschlagen werden`);
-  ensureMovable(st);
+  if (q.possessed) {
+    pushLog(st, 'Der bestochene Stein war besessen! Ugur erwacht im Steward.');
+    st.demon = { next: 'O', first: hunters, due: true };
+  } else ensureMovable(st);
   st.v++;
   return st;
 }
@@ -986,4 +1034,142 @@ export function stewardCoins(board: Square[]): Partial<Record<Coin, number>> {
   const n: Partial<Record<Coin, number>> = {};
   for (const p of board) if (p?.t === 'STW') for (const c of p.coins ?? []) n[c] = (n[c] ?? 0) + 1;
   return n;
+}
+
+/** Coins that newly landed on Stewards between two states: a coin leaves a purse only for a Steward (who may be off the board again by now). */
+export function newCoins(before: GameState, after: GameState): Partial<Record<Coin, number>> {
+  const out: Partial<Record<Coin, number>> = {};
+  // A repeated game rolls new purses, nothing was placed then.
+  if (!before.purse || !after.purse || before.phase !== 'play') return out;
+  const count = (st: GameState, c: Coin) => [...st.purse!.M, ...st.purse!.O].filter((x) => x === c).length;
+  for (const c of COIN_ORDER) { const d = count(before, c) - count(after, c); if (d > 0) out[c] = d; }
+  return out;
+}
+
+// ---------- Possessed Steward (tester rules of 28.12.2026) ----------
+
+/** Could `side` capture a figure of the other side standing on `at` with a single capture? `by` limits this to one piece. */
+export function canHit(st: GameState, side: Side, at: number, by?: number): boolean {
+  const b = st.board.slice();
+  b[at] = { t: 'stone', s: opp(side) };
+  const [r, c] = rc(at);
+  return b.some((q, i) => {
+    if (!q || q.s !== side || q.t === 'STW' || (by !== undefined && i !== by)) return false;
+    if (q.t !== 'stone') return rawMoves(b, i, st.options).some((m) => m.cap.includes(at));
+    // A stone jumps forwards, diagonally forwards or sideways onto the free square behind.
+    const [qr, qc] = rc(i);
+    const dr = r - qr, dc = c - qc;
+    if (Math.abs(dc) > 1 || !(dr === -1 || (dr === 0 && dc !== 0 && st.options.sideFirst))) return false;
+    return inB(r + dr, c + dc) && !b[idx(r + dr, c + dc)];
+  });
+}
+
+function voidGame(st: GameState) {
+  st.phase = 'over'; st.winner = null; st.void = true;
+  st.winReason = 'Niemand kann diese Partie mehr gewinnen. Sie wird nicht gewertet und muss wiederholt werden.';
+  pushLog(st, 'Niemand kann mehr gewinnen – die Partie wird nicht gewertet und muss wiederholt werden');
+}
+
+/** Takes the possessed Steward off the board at once when he stands where he can be captured (by both sides, or by the only one left). */
+function catchSteward(st: GameState) {
+  const at = st.board.findIndex((p) => p?.t === 'STW' && p.ugur);
+  if (!st.demon || at < 0 || st.phase !== 'play') return;
+  const out = st.demon.out;
+  if (!(['M', 'O'] as Side[]).every((s) => s === out || canHit(st, s, at))) return;
+  st.board[at] = null;
+  delete st.demon;
+  if (!out) {
+    pushLog(st, `Offiziere und Mannschaft können den besessenen Steward auf ${sqName(at)} zugleich schlagen – er ist aus dem Spiel, Ugur ist gebannt`);
+    return;
+  }
+  const w = opp(out);
+  st.phase = 'over'; st.winner = w;
+  st.winReason = w === 'M' ? 'Die Mannschaft hat den besessenen Steward geschlagen.' : 'Die Offiziere haben den besessenen Steward geschlagen.';
+  pushLog(st, `${SIDE_NAME[w]} schlagen den besessenen Steward auf ${sqName(at)}`);
+  pushLog(st, `${SIDE_NAME[w]} gewinnen`);
+}
+
+const pick = <T>(list: T[], rng: Rng): T => list[Math.floor(rng() * list.length)];
+
+/** One strike: he leaps onto the square of his victim, no matter how far, and takes a coin from its side. */
+function strike(st: GameState, rng: Rng): Move | null {
+  const d = st.demon!;
+  const from = st.board.findIndex((p) => p?.t === 'STW' && p.ugur);
+  const side = d.next;
+  const first = d.first;
+  delete d.first;
+  let pool = first ?? st.board.flatMap((p, i) => (p && p.s === side && p.t !== 'STW' ? [i] : []));
+  pool = pool.filter((i) => !st.board[i]!.shielded);
+  if (!first) { const near = Math.min(...pool.map((i) => dist(i, from))); pool = pool.filter((i) => dist(i, from) === near); }
+  if (!pool.length) {
+    pushLog(st, 'Der besessene Steward findet kein Opfer, die Ehrenwache hält ihn auf');
+    d.next = d.out ? side : opp(side);
+    return null;
+  }
+  const to = pick(pool, rng);
+  const victim = st.board[to]!;
+  const me = st.board[from]!;
+  const purse = st.purse?.[side] ?? [];
+  const coin = purse.length ? purse.splice(Math.floor(rng() * purse.length), 1)[0] : null;
+  st.board[from] = null;
+  st.board[to] = { ...me, coins: [...(me.coins ?? []), ...(coin ? [coin] : [])] };
+  st.captured[side].push(victim.t);
+  const lost = { ...(st.castleLost ?? {}) };
+  if (to === idx(0, captainHome(st))) lost.FL = true;
+  if (to === idx(0, 0)) lost.a = true;
+  if (to === idx(0, 7)) lost.h = true;
+  if (lost.FL || lost.a || lost.h) st.castleLost = lost;
+  pushLog(st, `Besessener Steward ${sqName(from)} → ${sqName(to)} · schlägt ${pieceName(victim)}${pool.length > 1 ? ' (ausgewürfelt)' : ''}${coin ? ` und nimmt einen ${COINS[coin].n}` : ''}`);
+
+  let captain = st.board.some((p) => p?.s === 'O' && p.t === 'FL');
+  if (!captain && !d.out) captain = crownHeir(st, to);
+  const crew = st.board.some((p) => p?.s === 'M' && p.t !== 'STW');
+  if (!captain && !crew) voidGame(st);
+  else if (!captain && d.out !== 'O') {
+    d.out = 'O';
+    pushLog(st, 'Die Offiziere haben verloren: Ihre Figuren stehen starr. Die Mannschaft gewinnt, sobald sie den besessenen Steward schlagen kann');
+  } else if (!crew && d.out !== 'M') {
+    d.out = 'M';
+    pushLog(st, 'Die Mannschaft ist ausgelöscht. Die Offiziere gewinnen, sobald sie den besessenen Steward schlagen können');
+  }
+  d.next = d.out ? opp(d.out) : opp(side);
+  return { from, to, path: [to], cap: [to] };
+}
+
+/** The knocked-out side hands its turn over. */
+function skipKnockedOut(st: GameState) {
+  if (st.phase !== 'play' || st.demon?.out !== st.turn) return;
+  const skip = st.fx.skip;
+  st.fx = { skip, noPflicht: false, retreat: false, played: false, shieldPick: false, moved: false };
+  st.pending = null;
+  st.turn = opp(st.turn); st.moveNo++;
+}
+
+/**
+ * Everything the possessed Steward does by himself after an action: he is caught as soon as both sides could capture
+ * him, otherwise he strikes when his turn has come. Returns `prev` unchanged if there is nothing to do.
+ */
+export function stewardTurn(prev: GameState, rng: Rng): GameState {
+  if (!prev.demon || prev.phase !== 'play') return prev;
+  const st = clone(prev);
+  const moves: Move[] = [];
+  let waiting = !!st.demon!.due;
+  if (!st.demon!.first) catchSteward(st);
+  // Usually one strike; more only if a side without a legal move sits out in between.
+  for (let n = 0; n < 40 && st.phase === 'play' && waiting; n++) {
+    if (st.demon) {
+      delete st.demon.due;
+      const m = strike(st, rng);
+      if (m) moves.push(m);
+      if (st.demon.out) for (const p of st.board) if (p) delete p.shielded;
+      catchSteward(st);
+    }
+    if (st.phase !== 'play') break;
+    skipKnockedOut(st);
+    offerWaitingConversion(st);
+    ensureMovable(st);
+    waiting = !!st.demon?.due;
+  }
+  if (moves.length) st.strikes = { v: st.v, moves };
+  return st;
 }

@@ -31,7 +31,7 @@ export interface GameLike {
   kind?: string;
   members?: string[];
   players?: Partial<Record<Seat, string | null>>;
-  state?: { phase?: string; turn?: string; moveNo?: number; winner?: string | null };
+  state?: { phase?: string; turn?: string; moveNo?: number; winner?: string | null; void?: boolean };
   cstate?: string;
   /** Push subscriptions per player and device (see subId). */
   push?: Record<string, Record<string, Sub>>;
@@ -67,6 +67,8 @@ export function pending(g: GameLike): Pending[] {
     for (const s of ['M', 'O'] as const) add(pl[s], 'bereit', 'Beide Seiten sind da, die Partie kann beginnen.');
   } else if (st.phase === 'play' && (st.turn === 'M' || st.turn === 'O')) {
     add(pl[st.turn], `zug:${st.moveNo}:${st.turn}`, `Du bist am Zug (${SIDE[st.turn]}).`);
+  } else if (st.phase === 'over' && st.void) {
+    for (const s of ['M', 'O'] as const) add(pl[s], 'wiederholen', 'Niemand kann mehr gewinnen. Die Partie zählt nicht und wird wiederholt.');
   } else if (st.phase === 'over') {
     for (const s of ['M', 'O'] as const) add(pl[s], 'ende', st.winner === s ? 'Gewonnen! Die Partie ist beendet.' : st.winner ? `Die Partie ist beendet, ${st.winner === 'M' ? 'die Mannschaft gewinnt' : 'die Offiziere gewinnen'}.` : 'Die Partie ist beendet.');
   }

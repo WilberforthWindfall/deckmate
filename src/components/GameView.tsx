@@ -202,6 +202,10 @@ export default function GameView({ state: st, mySide, names, onAction, freeMode,
   if (st.fx.articlePick) chips.push('Marineartikel: Stein zurückversetzen');
   if (st.fx.onlyUgur) chips.push('Rota Zora: Die Mannschaft ist verwirrt, nur Ugur zieht');
   if (st.fx.bribed) chips.push('Steward bestochen');
+  if (st.demon && st.phase === 'play') {
+    chips.push(`Besessener Steward: schlägt nach dem ${st.demon.out === 'M' ? 'nächsten Zug' : 'nächsten Zug der Mannschaft'} ${st.demon.next === 'M' ? 'einen Mannschaftsstein' : 'einen Offizier'}`);
+    if (st.demon.out) chips.push(`${SIDE_NAME[st.demon.out]} ausgeschaltet – jetzt zählt nur noch, den Steward zu schlagen`);
+  }
   if (st.fx.stewardMoved) chips.push('Steward bewegt');
   if (st.fx.played && !st.fx.moved && !picking(st) && !st.fx.retreat && !st.fx.gust && st.phase === 'play') chips.push('Karte gespielt – jetzt ziehen');
   if (st.fx.moved && !picking(st)) chips.push('Gezogen – Karte noch möglich');
@@ -210,7 +214,7 @@ export default function GameView({ state: st, mySide, names, onAction, freeMode,
 
   const turnTitle = freeMode ? 'Testszene'
     : st.phase === 'setup' ? 'Vor dem Ablegen'
-    : st.phase === 'over' ? `${SIDE_NAME[st.winner!]} gewinnen`
+    : st.phase === 'over' ? (st.winner ? `${SIDE_NAME[st.winner]} gewinnen` : 'Partie nicht gewertet')
     : spectator ? `${nameOf(st.turn)} (${SIDE_NAME[st.turn]}) am Zug`
     : mySide === null ? `${SIDE_NAME[st.turn]} am Zug`
     : myTurn ? 'Du bist am Zug' : `${nameOf(st.turn)} ist am Zug`;
@@ -324,7 +328,7 @@ export default function GameView({ state: st, mySide, names, onAction, freeMode,
             <div className="dialog">
               <h2>{coinAsk.kind === 'bribe' ? `Stein ${sqName(coinAsk.at)} bestechen` : `Steward ${sqName(coinAsk.from)} → ${sqName(coinAsk.to)}`}</h2>
               <p>{coinAsk.kind === 'bribe'
-                ? 'Die Münze bleibt auf dem Stein liegen. Er wird zum Steward: unschlagbar, schlägt selbst nicht, steht im Weg. Für ihn verfällt die Schlagpflicht; könnt ihr einen anderen Stein schlagen, müsst ihr das weiterhin.'
+                ? 'Die Münze bleibt auf dem Stein liegen. Er wird zum Steward: unschlagbar, schlägt selbst nicht, steht im Weg. Für ihn verfällt die Schlagpflicht; könnt ihr einen anderen Stein schlagen, müsst ihr das weiterhin. Vorsicht: Steckt Ugur in dem Stein, schlägt der Steward sofort einen eurer Offiziere.'
                 : 'Für jeden Gang legt ihr eine weitere Münze auf den Steward. Danach zieht ihr wie gewohnt.'} Welche Münze?</p>
               <div className="pick-grid coins">{coinGroups(st.purse?.[coinAsk.kind === 'bribe' ? 'O' : st.turn] ?? []).map(([c, n]) => (
                 <button key={c} type="button" disabled={sending} onClick={() => {
@@ -357,7 +361,7 @@ export default function GameView({ state: st, mySide, names, onAction, freeMode,
         )}
         {!freeMode && st.phase === 'over' && !hideOver && (
           <div className="overlay"><div className="dialog">
-            <h2>{result ? result.headline : mySide === null || spectator ? `${SIDE_NAME[st.winner!]} gewinnen` : st.winner === mySide ? 'Sieg!' : 'Niederlage'}</h2>
+            <h2>{!st.winner ? 'Partie nicht gewertet' : result ? result.headline : mySide === null || spectator ? `${SIDE_NAME[st.winner]} gewinnen` : st.winner === mySide ? 'Sieg!' : 'Niederlage'}</h2>
             <p>{st.winReason} Die Partie dauerte {st.moveNo - 1} Züge.</p>
             {result && <>
               <p>{result.detail}</p>
@@ -366,7 +370,7 @@ export default function GameView({ state: st, mySide, names, onAction, freeMode,
                 <div className="rule"><b>{result.defender.house}</b> (Mannschaft): {result.defender.size} Steine zurück, {result.defender.lost} verloren</div>
               </div>
             </>}
-            <div className="row" style={{ justifyContent: 'center' }}>{overActions}<button type="button" onClick={() => setHideOver(true)}>Brett ansehen</button></div>
+            <div className="row" style={{ justifyContent: 'center' }}>{st.void ? !spectator && <button type="button" className="primary" disabled={sending} onClick={() => send({ type: 'restart' })}>Partie wiederholen</button> : overActions}<button type="button" onClick={() => setHideOver(true)}>Brett ansehen</button></div>
           </div></div>
         )}
       </div>
@@ -403,6 +407,13 @@ export default function GameView({ state: st, mySide, names, onAction, freeMode,
             {(['O', 'M'] as Side[]).map((s) => st.deploy?.[s] && (
               <div key={s} className={`side ${s}`} style={{ marginTop: 8 }}>{SIDE_NAME[s]}: noch {deployText(st, s)} entfernen</div>
             ))}
+          </div>
+        )}
+        {st.void && hideOver && !spectator && (
+          <div className="card promo">
+            <h2>Partie nicht gewertet</h2>
+            <div className="rule">Niemand kann mehr gewinnen. Die Partie wird mit denselben Seiten wiederholt.</div>
+            <div className="row" style={{ marginTop: 10 }}><button type="button" className="primary" disabled={sending} onClick={() => send({ type: 'restart' })}>Partie wiederholen</button></div>
           </div>
         )}
         {afterMoveWait && (
@@ -459,7 +470,7 @@ export default function GameView({ state: st, mySide, names, onAction, freeMode,
             <h2>Verlesung der Marineartikel</h2><div className="rule">Klicke einen markierten Mannschaftsstein an und dann ein freies Feld schräg hinter ihm (Richtung Bilge).</div>
           </> : p ? <>
             <h2>{pieceName(p)}</h2>
-            <div className={`side ${p.t === 'STW' ? '' : p.s}`} style={{ marginBottom: 8 }}>{p.t === 'STW' ? 'neutral' : SIDE_NAME[p.s]} · Feld {sqName(sel!)}{p.shielded ? ' · unter Ehrenwache' : ''}</div>
+            <div className={`side ${p.t === 'STW' ? '' : p.s}`} style={{ marginBottom: 8 }}>{p.t === 'STW' ? (p.ugur ? 'gegen alle' : 'neutral') : SIDE_NAME[p.s]} · Feld {sqName(sel!)}{p.shielded ? ' · unter Ehrenwache' : ''}</div>
             <div className="rule">{pieceRule(p)}</div>
             {p.t === 'STW' ? <>
               {p.coins?.length ? <div className="purse" style={{ marginTop: 8 }}>{coinGroups(p.coins).map(([c, n]) => <CoinChip key={c} c={c} n={n} />)}</div> : null}

@@ -2,18 +2,12 @@
 // Firestore document stats/stewardkasse, one counter per coin kind. Best effort: a missing rule never blocks a move.
 import { doc, increment, onSnapshot, setDoc } from 'firebase/firestore';
 import { auth, db } from './firebase.ts';
-import { COINS, COIN_ORDER, stewardCoins, type Coin, type GameState } from './game/rules.ts';
+import { COINS, COIN_ORDER, type Coin } from './game/rules.ts';
 
 export type Kasse = Partial<Record<Coin, number>>;
 const ref = () => doc(db, 'stats', 'stewardkasse');
 
-/** Coins that newly landed on Stewards between two states. */
-export function newCoins(before: GameState, after: GameState): Kasse {
-  const a = stewardCoins(before.board), b = stewardCoins(after.board);
-  const out: Kasse = {};
-  for (const c of COIN_ORDER) { const d = (b[c] ?? 0) - (a[c] ?? 0); if (d > 0) out[c] = d; }
-  return out;
-}
+export { newCoins } from './game/rules.ts';
 
 export async function addToKasse(k: Kasse) {
   const keys = Object.keys(k) as Coin[];
